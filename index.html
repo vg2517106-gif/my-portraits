@@ -7,7 +7,7 @@
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      background: #030406;
+      background: #07080b;
       overflow: hidden;
       display: flex;
       justify-content: center;
@@ -102,13 +102,18 @@
     const recordBtn = document.getElementById('recordBtn');
     const toast = document.getElementById('toast');
 
-    const CHARS = " .:-=+*#%@01";
+    // Clean ASCII ramp matching the reference video
+    const CHARS = " .:-=+*#%@";
     let particles = [];
+    let ripples = [];
     let animId = null;
     let startTime = 0;
     let currentImg = new Image();
-    let zoomLevel = 1.38;
+    let zoomLevel = 1.42;
     let baseFontSize = 6;
+    let lastDropTime = 0;
+    let lastDropX = -9999;
+    let lastDropY = -9999;
 
     // Video recording state
     let mediaRecorder = null;
@@ -117,63 +122,49 @@
     let recTimerId = null;
     let recSeconds = 0;
 
-    const basePhotoCanvas = document.createElement('canvas');
-    const basePhotoCtx = basePhotoCanvas.getContext('2d');
-
-    // Interactive Magnifying Lens state
-    const pointer = {
-      x: -9999,
-      y: -9999,
-      targetX: -9999,
-      targetY: -9999,
-      active: false,
-      strength: 0, // Smoothly animates 0 -> 1 on touch and 1 -> 0 on release
-      radius: 105,
-      zoomFactor: 1.42
-    };
-
     function showToast(msg) {
       toast.textContent = msg;
       toast.classList.add('show');
       setTimeout(() => toast.classList.remove('show'), 3000);
     }
 
-    function updatePointer(clientX, clientY) {
-      if (!pointer.active) {
-        pointer.x = clientX;
-        pointer.y = clientY;
+    // Spawn water-like concentric ripple drops as finger/mouse moves
+    function spawnRipple(x, y) {
+      const now = performance.now();
+      const dist = Math.hypot(x - lastDropX, y - lastDropY);
+      if (now - lastDropTime > 28 || dist > 12) {
+        ripples.push({ x, y, born: now });
+        if (ripples.length > 18) ripples.shift();
+        lastDropTime = now;
+        lastDropX = x;
+        lastDropY = y;
       }
-      pointer.targetX = clientX;
-      pointer.targetY = clientY;
-      pointer.active = true;
     }
 
-    window.addEventListener('mousemove', (e) => {
-      if (e.buttons > 0) updatePointer(e.clientX, e.clientY);
+    window.addEventListener('mousemove', (e) => spawnRipple(e.clientX, e.clientY));
+    window.addEventListener('mousedown', (e) => {
+      lastDropTime = 0;
+      spawnRipple(e.clientX, e.clientY);
     });
-    window.addEventListener('mousedown', (e) => updatePointer(e.clientX, e.clientY));
-    window.addEventListener('mouseup', () => { pointer.active = false; });
-    window.addEventListener('mouseleave', () => { pointer.active = false; });
 
     window.addEventListener('touchstart', (e) => {
-      if (e.touches.length > 0) updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+      if (e.touches.length > 0) {
+        lastDropTime = 0;
+        spawnRipple(e.touches[0].clientX, e.touches[0].clientY);
+      }
     }, { passive: true });
 
     window.addEventListener('touchmove', (e) => {
-      if (e.touches.length > 0) updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+      if (e.touches.length > 0) {
+        spawnRipple(e.touches[0].clientX, e.touches[0].clientY);
+      }
     }, { passive: true });
-
-    window.addEventListener('touchend', () => { pointer.active = false; });
-    window.addEventListener('touchcancel', () => { pointer.active = false; });
 
     function resize() {
       const w = window.innerWidth;
       const h = window.innerHeight;
       canvas.width = w;
       canvas.height = h;
-
-      basePhotoCanvas.width = w;
-      basePhotoCanvas.height = h;
 
       if (currentImg.complete && currentImg.naturalWidth > 0) {
         buildParticles(currentImg, w, h);
@@ -183,11 +174,13 @@
 
     function buildParticles(img, w, h) {
       particles = [];
+      ripples = [];
 
-      const cellSize = Math.max(3.6, Math.min(w, h) / 125);
+      // High-density crisp grid (~135 columns) so face is 100% recognizable from pure ASCII
+      const cellSize = Math.max(3.4, Math.min(w, h) / 135);
       const cols = Math.floor(w / cellSize);
       const rows = Math.floor(h / cellSize);
-      baseFontSize = Math.round(cellSize * 1.35);
+      baseFontSize = Math.max(5, Math.round(cellSize * 1.22));
 
       const imgRatio = img.naturalWidth / img.naturalHeight;
       const screenRatio = cols / rows;
@@ -204,12 +197,9 @@
       const sw = baseW / zoomLevel;
       const sh = baseH / zoomLevel;
       const centerX = img.naturalWidth * 0.50;
-      const centerY = img.naturalHeight * 0.55;
+      const centerY = img.naturalHeight * 0.56;
       const sx = Math.max(0, Math.min(img.naturalWidth - sw, centerX - sw / 2));
       const sy = Math.max(0, Math.min(img.naturalHeight - sh, centerY - sh / 2));
-
-      basePhotoCtx.clearRect(0, 0, w, h);
-      basePhotoCtx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
 
       const off = document.createElement('canvas');
       off.width = cols;
@@ -218,6 +208,7 @@
       offCtx.drawImage(img, sx, sy, sw, sh, 0, 0, cols, rows);
       const data = offCtx.getImageData(0, 0, cols, rows).data;
 
+      // Subtle contrast sharpening so eyes, eyebrows, nose & smile pop clearly
       for (let y = 0; y < rows; y++) {
         for (let x = 0; x < cols; x++) {
           const i = (y * cols + x) * 4;
@@ -225,12 +216,24 @@
           let g = data[i + 1];
           let b = data[i + 2];
 
-          r = Math.round(Math.pow(r / 255, 1.25) * 235);
-          g = Math.round(Math.pow(g / 255, 1.30) * 228);
-          b = Math.round(Math.pow(b / 255, 1.32) * 224);
+          // Tone curve to tame flash highlights and keep natural skin/shirt contrast
+          r = Math.pow(r / 255, 1.22) * 240;
+          g = Math.pow(g / 255, 1.26) * 234;
+          b = Math.pow(b / 255, 1.28) * 230;
+
+          // Local edge contrast boost using left/top neighbor
+          if (x > 0 && y > 0) {
+            const li = (y * cols + (x - 1)) * 4;
+            const ti = ((y - 1) * cols + x) * 4;
+            const avgN = ((data[li] + data[ti]) * 0.5);
+            const diff = data[i] - avgN;
+            r = Math.min(255, Math.max(0, r + diff * 0.45));
+            g = Math.min(255, Math.max(0, g + diff * 0.45));
+            b = Math.min(255, Math.max(0, b + diff * 0.45));
+          }
 
           const brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-          const isBg = brightness < 0.08;
+          const isBg = brightness < 0.075;
           const charIdx = isBg
             ? 1
             : Math.min(CHARS.length - 1, Math.max(2, Math.floor(brightness * CHARS.length)));
@@ -238,25 +241,27 @@
           const targetX = x * cellSize + cellSize / 2;
           const targetY = y * cellSize + cellSize / 2;
 
+          // Scatter from center just like 0:05 in the reference video
           const angle = Math.random() * Math.PI * 2;
-          const dist = (Math.random() * 0.5 + 0.15) * Math.max(w, h);
+          const dist = (Math.random() * 0.45 + 0.05) * Math.max(w, h);
 
-          const finalR = isBg ? 42 : r;
-          const finalG = isBg ? 48 : g;
-          const finalB = isBg ? 56 : b;
+          const finalR = isBg ? 46 : Math.round(r);
+          const finalG = isBg ? 50 : Math.round(g);
+          const finalB = isBg ? 58 : Math.round(b);
 
           particles.push({
             tx: targetX,
             ty: targetY,
             sx: w / 2 + Math.cos(angle) * dist,
             sy: h / 2 + Math.sin(angle) * dist,
-            ox: 0,
-            oy: 0,
-            char: isBg ? '.' : CHARS[charIdx],
+            char: isBg ? ':' : CHARS[charIdx],
             baseIdx: charIdx,
             isBg,
+            r: finalR,
+            g: finalG,
+            b: finalB,
             colorStr: `rgb(${finalR},${finalG},${finalB})`,
-            delay: isBg ? Math.random() * 0.15 : Math.random() * 0.4,
+            delay: isBg ? 0 : Math.random() * 0.35,
             phase: Math.random() * Math.PI * 2
           });
         }
@@ -272,160 +277,77 @@
       const w = canvas.width;
       const h = canvas.height;
 
-      // Smoothly interpolate lens position & zoom strength
-      if (pointer.active) {
-        pointer.x += (pointer.targetX - pointer.x) * 0.28;
-        pointer.y += (pointer.targetY - pointer.y) * 0.28;
-        pointer.strength += (1 - pointer.strength) * 0.22;
-      } else {
-        pointer.strength += (0 - pointer.strength) * 0.16;
-      }
-
-      ctx.fillStyle = elapsed < 1.7 ? 'rgba(3, 4, 6, 0.6)' : '#030406';
+      // Crisp dark background (trail only during initial 1.6s assembly)
+      ctx.fillStyle = elapsed < 1.6 ? 'rgba(7, 8, 11, 0.42)' : '#07080b';
       ctx.fillRect(0, 0, w, h);
 
-      const settle = Math.max(0, Math.min(1, (elapsed - 1.4) / 0.7));
-      const autoScale = 1 + settle * (0.012 * Math.sin(elapsed * 1.4));
-      const autoPanX = settle * (2.8 * Math.sin(elapsed * 0.95));
-      const autoPanY = settle * (2.0 * Math.cos(elapsed * 1.25));
-
-      ctx.save();
-      ctx.translate(w / 2 + autoPanX, h / 2 + autoPanY);
-      ctx.scale(autoScale, autoScale);
-      ctx.translate(-w / 2, -h / 2);
-
-      // Base crisp photo layer
-      if (settle > 0) {
-        ctx.globalAlpha = 0.34 * settle;
-        ctx.drawImage(basePhotoCanvas, 0, 0, w, h);
-        ctx.globalAlpha = 1.0;
+      // Remove ripples older than 850ms so portrait returns cleanly to original state
+      while (ripples.length > 0 && now - ripples[0].born > 850) {
+        ripples.shift();
       }
 
-      const px = pointer.x - autoPanX;
-      const py = pointer.y - autoPanY;
-      const activeLensR = pointer.radius * pointer.strength;
-
-      // Local magnified photo zoom inside the touch lens
-      if (settle > 0.5 && pointer.strength > 0.02) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(px, py, activeLensR, 0, Math.PI * 2);
-        ctx.clip();
-
-        const localZoom = 1 + (pointer.zoomFactor - 1) * pointer.strength;
-        ctx.translate(px, py);
-        ctx.scale(localZoom, localZoom);
-        ctx.translate(-px, -py);
-
-        ctx.globalAlpha = 0.48 * settle * pointer.strength;
-        ctx.drawImage(basePhotoCanvas, 0, 0, w, h);
-        ctx.restore();
-      }
-
-      const scanY = ((elapsed * 165) % (h + 180)) - 90;
-      const autoCycle = elapsed % 4.2;
-      const autoPulseActive = elapsed > 2.2 && autoCycle < 1.1;
-      const autoPulseRadius = (autoCycle / 1.1) * Math.min(w, h) * 0.55;
-      const autoPulseX = w * 0.5;
-      const autoPulseY = h * 0.44;
-
-      const normalFont = `bold ${baseFontSize}px "Courier New", monospace`;
-      const zoomedFont = `bold ${Math.round(baseFontSize * 1.45)}px "Courier New", monospace`;
-      ctx.font = normalFont;
+      ctx.font = `bold ${baseFontSize}px "Courier New", monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-
-      const rSq = pointer.radius * pointer.radius;
 
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
         const t = Math.max(0, Math.min(1, (elapsed - p.delay) / 1.35));
         const ease = 1 - Math.pow(1 - t, 3);
 
-        let baseX = p.sx + (p.tx - p.sx) * ease;
-        let baseY = p.sy + (p.ty - p.sy) * ease;
+        let x = p.sx + (p.tx - p.sx) * ease;
+        let y = p.sy + (p.ty - p.sy) * ease;
         let ch = p.char;
-        let highlight = false;
-        let targetOx = 0;
-        let targetOy = 0;
-        let isMagnified = false;
+        let lit = 0;
 
         if (t >= 1) {
-          // Autonomous scanner wave
-          if (Math.abs(baseY - scanY) < 28) {
-            highlight = true;
-            if (!p.isBg) {
-              ch = CHARS[(p.baseIdx + Math.floor(elapsed * 14)) % CHARS.length];
+          // Very gentle living micro-shimmer on hair/edges (portrait stays still & sharp)
+          if (!p.isBg) {
+            const breeze = Math.sin(elapsed * 2.4 + p.ty * 0.04 + p.phase);
+            if (breeze > 0.965) {
+              const alt = Math.min(CHARS.length - 1, Math.max(2, p.baseIdx + (Math.random() > 0.5 ? 1 : -1)));
+              ch = CHARS[alt];
             }
           }
 
-          // Micro-shimmer
-          if (!p.isBg && Math.sin(elapsed * 4.5 + p.ty * 0.05 + p.phase) > 0.94) {
-            ch = CHARS[Math.min(CHARS.length - 1, Math.max(2, p.baseIdx + (Math.random() > 0.5 ? 2 : -2)))];
-          }
-
-          // Autonomous pulse
-          if (autoPulseActive && !p.isBg) {
-            const adx = baseX - autoPulseX;
-            const ady = baseY - autoPulseY;
-            const adist = Math.hypot(adx, ady);
-            const ringDiff = Math.abs(adist - autoPulseRadius);
-            if (ringDiff < 20 && adist > 1) {
-              const rf = 1 - ringDiff / 20;
-              targetOx += (adx / adist) * rf * 4.5;
-              targetOy += (ady / adist) * rf * 4.5;
-              highlight = true;
-            }
-          }
-
-          // Smooth spherical magnifying zoom bulge on touch/drag
-          if (pointer.strength > 0.01) {
-            const dx = baseX - px;
-            const dy = baseY - py;
+          // Water-ripple wake distortion from finger/mouse movement
+          for (let k = 0; k < ripples.length; k++) {
+            const rp = ripples[k];
+            const age = (now - rp.born) / 850; // 0 to 1
+            const waveRadius = 14 + age * 85;    // Expanding ring radius
+            const dx = x - rp.x;
+            const dy = y - rp.y;
             const distSq = dx * dx + dy * dy;
+            const maxR = waveRadius + 24;
 
-            if (distSq < rSq && distSq > 0.01) {
+            if (distSq < maxR * maxR && distSq > 0.1) {
               const dist = Math.sqrt(distSq);
-              const norm = dist / pointer.radius; // 0 at center, 1 at edge
-              // Smooth bell-curve magnification displacement
-              const lensBulge = Math.cos(norm * (Math.PI * 0.5)) * (pointer.zoomFactor - 1) * pointer.strength;
-              targetOx += dx * lensBulge;
-              targetOy += dy * lensBulge;
+              const band = dist - waveRadius;
+              if (Math.abs(band) < 22) {
+                const fade = (1 - age) * (1 - age);
+                const wave = Math.cos((band / 22) * (Math.PI * 0.5));
+                const push = wave * fade * 9.5;
+                x += (dx / dist) * push;
+                y += (dy / dist) * push;
+                lit = Math.max(lit, wave * fade);
 
-              if (norm < 0.72 && pointer.strength > 0.35) {
-                isMagnified = true;
-              }
-              if (norm > 0.86 && norm < 0.98) {
-                highlight = true;
+                if (!p.isBg && wave * fade > 0.35) {
+                  ch = CHARS[Math.min(CHARS.length - 1, p.baseIdx + 2)];
+                }
               }
             }
           }
         }
 
-        // Smooth spring return to exact original position (0, 0) when finger moves away or lifts
-        p.ox += (targetOx - p.ox) * 0.24;
-        p.oy += (targetOy - p.oy) * 0.24;
-
-        if (isMagnified) {
-          ctx.font = zoomedFont;
+        if (lit > 0.08) {
+          const boost = Math.round(lit * 75);
+          ctx.fillStyle = `rgb(${Math.min(255, p.r + boost)},${Math.min(255, p.g + boost)},${Math.min(255, p.b + boost)})`;
+        } else {
+          ctx.fillStyle = p.colorStr;
         }
-        ctx.fillStyle = highlight ? '#b3efff' : p.colorStr;
-        ctx.fillText(ch, baseX + p.ox, baseY + p.oy);
-        if (isMagnified) {
-          ctx.font = normalFont;
-        }
+        ctx.fillText(ch, x, y);
       }
 
-      // Subtle glowing magnifying lens ring while touching/dragging
-      if (pointer.strength > 0.03) {
-        ctx.beginPath();
-        ctx.arc(px, py, activeLensR, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(155, 231, 255, ${(0.28 * pointer.strength).toFixed(2)})`;
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-      }
-
-      ctx.restore();
       animId = requestAnimationFrame(animate);
     }
 
