@@ -64,7 +64,6 @@
     const zoomInBtn = document.getElementById('zoomInBtn');
     const zoomOutBtn = document.getElementById('zoomOutBtn');
 
-    // Exact clean symbol ramp matching the reference video
     const CHARS = " .:-=+*#%@";
     let particles = [];
     let animId = null;
@@ -72,7 +71,7 @@
     let currentImg = new Image();
     let zoomLevel = 1.45;
 
-    const pointer = { x: -9999, y: -9999, active: false, radius: 70 };
+    const pointer = { x: -9999, y: -9999, active: false, radius: 75 };
 
     function updatePointer(clientX, clientY) {
       pointer.x = clientX;
@@ -111,7 +110,6 @@
     function buildParticles(img, w, h) {
       particles = [];
 
-      // Crisp matrix grid (~145 columns on mobile/tablet)
       const cellSize = Math.max(3.0, Math.min(w, h) / 145);
       const cols = Math.floor(w / cellSize);
       const rows = Math.floor(h / cellSize);
@@ -143,6 +141,21 @@
       offCtx.drawImage(img, sx, sy, sw, sh, 0, 0, cols, rows);
       const data = offCtx.getImageData(0, 0, cols, rows).data;
 
+      // Eye centers on screen for natural blink animation
+      const leftEyeX = w * 0.415;
+      const rightEyeX = w * 0.585;
+      const eyeY = h * 0.405;
+      const eyeRx = w * 0.052;
+      const eyeRy = h * 0.017;
+
+      // Sample eyelid skin color just above the eyes
+      const lidCol = Math.floor(leftEyeX / cellSize);
+      const lidRow = Math.max(0, Math.floor((eyeY - eyeRy * 1.6) / cellSize));
+      const lidIdx = (lidRow * cols + lidCol) * 4;
+      const lidR = Math.min(255, Math.round(Math.pow((data[lidIdx] || 190) / 255, 1.28) * 235));
+      const lidG = Math.min(255, Math.round(Math.pow((data[lidIdx + 1] || 150) / 255, 1.32) * 230));
+      const lidB = Math.min(255, Math.round(Math.pow((data[lidIdx + 2] || 125) / 255, 1.35) * 228));
+
       for (let y = 0; y < rows; y++) {
         for (let x = 0; x < cols; x++) {
           const i = (y * cols + x) * 4;
@@ -150,27 +163,32 @@
           let g = data[i + 1];
           let b = data[i + 2];
 
-          // Flash highlight recovery: compress bright skin glare & enrich midtones
           r = Math.pow(r / 255, 1.28) * 235;
           g = Math.pow(g / 255, 1.32) * 230;
           b = Math.pow(b / 255, 1.35) * 228;
 
-          // Subtle natural saturation boost so skin & shirt keep rich color
           const avg = (r + g + b) / 3;
           r = Math.min(255, Math.max(0, avg + (r - avg) * 1.18));
           g = Math.min(255, Math.max(0, avg + (g - avg) * 1.18));
           b = Math.min(255, Math.max(0, avg + (b - avg) * 1.18));
 
           const brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-
-          // Keep faint background grid dots just like the reference video
           const isBg = brightness < 0.06;
           const charIdx = isBg
-            ? 1 // subtle '.' or ':' in dark background
+            ? 1
             : Math.min(CHARS.length - 1, Math.max(1, Math.floor(brightness * CHARS.length)));
 
           const targetX = x * cellSize + cellSize / 2;
           const targetY = y * cellSize + cellSize / 2;
+
+          // Check if particle lies inside left or right eye oval
+          const dLeft = Math.pow((targetX - leftEyeX) / eyeRx, 2) + Math.pow((targetY - eyeY) / eyeRy, 2);
+          const dRight = Math.pow((targetX - rightEyeX) / eyeRx, 2) + Math.pow((targetY - eyeY) / eyeRy, 2);
+          const isEye = (dLeft <= 1.0 || dRight <= 1.0);
+          const isEyelashLine = isEye && Math.abs(targetY - eyeY) < cellSize * 0.65;
+
+          // Upper body factor for natural breathing & head sway
+          const bodyFactor = Math.max(0, 1 - targetY / h);
 
           const angle = Math.random() * Math.PI * 2;
           const dist = (Math.random() * 0.55 + 0.15) * Math.max(w, h);
@@ -187,9 +205,15 @@
             char: isBg ? '.' : CHARS[charIdx],
             baseIdx: charIdx,
             isBg,
+            isEye,
+            isEyelashLine,
+            bodyFactor,
             r: isBg ? 38 : Math.round(r),
             g: isBg ? 42 : Math.round(g),
             b: isBg ? 48 : Math.round(b),
+            lidR,
+            lidG,
+            lidB,
             delay: isBg ? Math.random() * 0.2 : Math.random() * 0.45,
             phase: Math.random() * Math.PI * 2,
             size: Math.max(4.2, cellSize * 1.18)
@@ -200,6 +224,16 @@
       startTime = performance.now();
       if (animId) cancelAnimationFrame(animId);
       animate(startTime);
+    }
+
+    // Natural eye-blink curve every 3.6 seconds
+    function getBlinkFactor(elapsed) {
+      if (elapsed < 2.2) return 0;
+      const cycle = (elapsed - 2.2) % 3.6;
+      if (cycle < 0.11) return cycle / 0.11; // Closing
+      if (cycle < 0.16) return 1.0;          // Closed
+      if (cycle < 0.28) return 1 - (cycle - 0.16) / 0.12; // Opening
+      return 0;
     }
 
     function animate(now) {
@@ -213,6 +247,10 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
+      const blink = getBlinkFactor(elapsed);
+      const swayX = Math.sin(elapsed * 1.1) * 1.6;
+      const breathY = Math.sin(elapsed * 1.8) * 1.4;
+
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
         const t = Math.max(0, Math.min(1, (elapsed - p.delay) / 1.45));
@@ -222,18 +260,38 @@
         let baseY = p.sy + (p.ty - p.sy) * ease;
         let ch = p.char;
         let scale = 1;
+        let r = p.r, g = p.g, b = p.b;
 
         if (t >= 1) {
           if (!p.isBg) {
-            baseX += Math.sin(elapsed * 1.6 + p.ty * 0.015) * 0.4;
+            // Subtle autonomous breathing & head sway
+            baseX += swayX * p.bodyFactor + Math.sin(elapsed * 1.6 + p.ty * 0.015) * 0.35;
+            baseY += breathY * p.bodyFactor;
+
+            // Living character shimmer
             const wave = Math.sin(elapsed * 3.2 + p.ty * 0.04 + p.phase);
             if (wave > 0.96) {
               const altIdx = Math.min(CHARS.length - 1, Math.max(1, p.baseIdx + (Math.random() > 0.5 ? 1 : -1)));
               ch = CHARS[altIdx];
             }
+
+            // Natural eye blink transition
+            if (p.isEye && blink > 0.05) {
+              if (p.isEyelashLine && blink > 0.55) {
+                ch = '-';
+                r = Math.round(r * (1 - blink) + 45 * blink);
+                g = Math.round(g * (1 - blink) + 32 * blink);
+                b = Math.round(b * (1 - blink) + 28 * blink);
+              } else {
+                ch = '=';
+                r = Math.round(r * (1 - blink) + p.lidR * blink);
+                g = Math.round(g * (1 - blink) + p.lidG * blink);
+                b = Math.round(b * (1 - blink) + p.lidB * blink);
+              }
+            }
           }
 
-          // Smooth circular ripple & push when mouse/finger drags
+          // Magnifying ripple wave on mouse/touch drag
           if (pointer.active) {
             const dx = (baseX + p.ox) - pointer.x;
             const dy = (baseY + p.oy) - pointer.y;
@@ -244,7 +302,7 @@
               const ripple = Math.sin(force * Math.PI);
               p.vx += (dx / dist) * ripple * 2.6;
               p.vy += (dy / dist) * ripple * 2.6;
-              scale = 1 + ripple * 0.35;
+              scale = 1 + ripple * 0.45;
               if (!p.isBg) {
                 ch = CHARS[Math.min(CHARS.length - 1, p.baseIdx + 2)];
               }
@@ -263,7 +321,7 @@
         const finalY = baseY + p.oy;
 
         ctx.font = `bold ${(p.size * scale).toFixed(1)}px "Courier New", monospace`;
-        ctx.fillStyle = `rgb(${p.r},${p.g},${p.b})`;
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
         ctx.fillText(ch, finalX, finalY);
       }
 
