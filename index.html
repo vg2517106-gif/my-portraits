@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Living ASCII Portrait</title>
+  <title>Living ASCII Portrait HD</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      background: #050608;
+      background: #040507;
       overflow: hidden;
       display: flex;
       justify-content: center;
@@ -28,15 +28,15 @@
       right: 14px;
       display: flex;
       gap: 6px;
-      opacity: 0.3;
+      opacity: 0.35;
       transition: opacity 0.3s;
       z-index: 10;
     }
     .controls:hover, .controls:active { opacity: 1; }
     button, label {
-      background: rgba(15, 17, 22, 0.85);
+      background: rgba(15, 18, 24, 0.85);
       color: #fff;
-      border: 1px solid rgba(255, 255, 255, 0.22);
+      border: 1px solid rgba(255, 255, 255, 0.25);
       padding: 7px 10px;
       border-radius: 8px;
       font-size: 12px;
@@ -64,14 +64,18 @@
     const zoomInBtn = document.getElementById('zoomInBtn');
     const zoomOutBtn = document.getElementById('zoomOutBtn');
 
-    const CHARS = " .:-=+*#%@";
+    const CHARS = " .:-=+*#%@01";
     let particles = [];
     let animId = null;
     let startTime = 0;
     let currentImg = new Image();
-    let zoomLevel = 1.45;
+    let zoomLevel = 1.38;
 
-    const pointer = { x: -9999, y: -9999, active: false, radius: 75 };
+    // Offscreen crisp photo layer for crystal-clear facial recognition
+    const basePhotoCanvas = document.createElement('canvas');
+    const basePhotoCtx = basePhotoCanvas.getContext('2d');
+
+    const pointer = { x: -9999, y: -9999, active: false, radius: 85 };
 
     function updatePointer(clientX, clientY) {
       pointer.x = clientX;
@@ -101,6 +105,9 @@
       canvas.height = h * dpr;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+      basePhotoCanvas.width = w;
+      basePhotoCanvas.height = h;
+
       if (currentImg.complete && currentImg.naturalWidth > 0) {
         buildParticles(currentImg, w, h);
       }
@@ -110,14 +117,10 @@
     function buildParticles(img, w, h) {
       particles = [];
 
-      const cellSize = Math.max(3.0, Math.min(w, h) / 145);
+      // Balanced cell size for crisp ASCII characters & smooth 60fps on mobile
+      const cellSize = Math.max(4.2, Math.min(w, h) / 95);
       const cols = Math.floor(w / cellSize);
       const rows = Math.floor(h / cellSize);
-
-      const off = document.createElement('canvas');
-      off.width = cols;
-      off.height = rows;
-      const offCtx = off.getContext('2d');
 
       const imgRatio = img.naturalWidth / img.naturalHeight;
       const screenRatio = cols / rows;
@@ -138,23 +141,16 @@
       const sx = Math.max(0, Math.min(img.naturalWidth - sw, centerX - sw / 2));
       const sy = Math.max(0, Math.min(img.naturalHeight - sh, centerY - sh / 2));
 
+      // Draw crisp reference layer (used subtly so eyes, nose & lips stay razor sharp)
+      basePhotoCtx.clearRect(0, 0, w, h);
+      basePhotoCtx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+
+      const off = document.createElement('canvas');
+      off.width = cols;
+      off.height = rows;
+      const offCtx = off.getContext('2d');
       offCtx.drawImage(img, sx, sy, sw, sh, 0, 0, cols, rows);
       const data = offCtx.getImageData(0, 0, cols, rows).data;
-
-      // Eye centers on screen for natural blink animation
-      const leftEyeX = w * 0.415;
-      const rightEyeX = w * 0.585;
-      const eyeY = h * 0.405;
-      const eyeRx = w * 0.052;
-      const eyeRy = h * 0.017;
-
-      // Sample eyelid skin color just above the eyes
-      const lidCol = Math.floor(leftEyeX / cellSize);
-      const lidRow = Math.max(0, Math.floor((eyeY - eyeRy * 1.6) / cellSize));
-      const lidIdx = (lidRow * cols + lidCol) * 4;
-      const lidR = Math.min(255, Math.round(Math.pow((data[lidIdx] || 190) / 255, 1.28) * 235));
-      const lidG = Math.min(255, Math.round(Math.pow((data[lidIdx + 1] || 150) / 255, 1.32) * 230));
-      const lidB = Math.min(255, Math.round(Math.pow((data[lidIdx + 2] || 125) / 255, 1.35) * 228));
 
       for (let y = 0; y < rows; y++) {
         for (let x = 0; x < cols; x++) {
@@ -163,32 +159,19 @@
           let g = data[i + 1];
           let b = data[i + 2];
 
-          r = Math.pow(r / 255, 1.28) * 235;
-          g = Math.pow(g / 255, 1.32) * 230;
-          b = Math.pow(b / 255, 1.35) * 228;
-
-          const avg = (r + g + b) / 3;
-          r = Math.min(255, Math.max(0, avg + (r - avg) * 1.18));
-          g = Math.min(255, Math.max(0, avg + (g - avg) * 1.18));
-          b = Math.min(255, Math.max(0, avg + (b - avg) * 1.18));
+          // Balanced contrast so face features pop clearly without whiteout
+          r = Math.min(255, Math.max(0, (r - 128) * 1.15 + 132));
+          g = Math.min(255, Math.max(0, (g - 128) * 1.15 + 130));
+          b = Math.min(255, Math.max(0, (b - 128) * 1.15 + 128));
 
           const brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-          const isBg = brightness < 0.06;
+          const isBg = brightness < 0.08;
           const charIdx = isBg
             ? 1
-            : Math.min(CHARS.length - 1, Math.max(1, Math.floor(brightness * CHARS.length)));
+            : Math.min(CHARS.length - 1, Math.max(2, Math.floor(brightness * CHARS.length)));
 
           const targetX = x * cellSize + cellSize / 2;
           const targetY = y * cellSize + cellSize / 2;
-
-          // Check if particle lies inside left or right eye oval
-          const dLeft = Math.pow((targetX - leftEyeX) / eyeRx, 2) + Math.pow((targetY - eyeY) / eyeRy, 2);
-          const dRight = Math.pow((targetX - rightEyeX) / eyeRx, 2) + Math.pow((targetY - eyeY) / eyeRy, 2);
-          const isEye = (dLeft <= 1.0 || dRight <= 1.0);
-          const isEyelashLine = isEye && Math.abs(targetY - eyeY) < cellSize * 0.65;
-
-          // Upper body factor for natural breathing & head sway
-          const bodyFactor = Math.max(0, 1 - targetY / h);
 
           const angle = Math.random() * Math.PI * 2;
           const dist = (Math.random() * 0.55 + 0.15) * Math.max(w, h);
@@ -205,18 +188,12 @@
             char: isBg ? '.' : CHARS[charIdx],
             baseIdx: charIdx,
             isBg,
-            isEye,
-            isEyelashLine,
-            bodyFactor,
-            r: isBg ? 38 : Math.round(r),
-            g: isBg ? 42 : Math.round(g),
-            b: isBg ? 48 : Math.round(b),
-            lidR,
-            lidG,
-            lidB,
+            r: isBg ? 42 : Math.round(r),
+            g: isBg ? 48 : Math.round(g),
+            b: isBg ? 56 : Math.round(b),
             delay: isBg ? Math.random() * 0.2 : Math.random() * 0.45,
             phase: Math.random() * Math.PI * 2,
-            size: Math.max(4.2, cellSize * 1.18)
+            size: Math.max(5.2, cellSize * 1.15)
           });
         }
       }
@@ -226,30 +203,44 @@
       animate(startTime);
     }
 
-    // Natural eye-blink curve every 3.6 seconds
-    function getBlinkFactor(elapsed) {
-      if (elapsed < 2.2) return 0;
-      const cycle = (elapsed - 2.2) % 3.6;
-      if (cycle < 0.11) return cycle / 0.11; // Closing
-      if (cycle < 0.16) return 1.0;          // Closed
-      if (cycle < 0.28) return 1 - (cycle - 0.16) / 0.12; // Opening
-      return 0;
-    }
-
     function animate(now) {
       const elapsed = (now - startTime) / 1000;
       const w = window.innerWidth;
       const h = window.innerHeight;
 
-      ctx.fillStyle = elapsed < 1.9 ? 'rgba(5, 6, 8, 0.55)' : '#050608';
+      ctx.fillStyle = elapsed < 1.8 ? 'rgba(4, 5, 7, 0.55)' : '#040507';
       ctx.fillRect(0, 0, w, h);
+
+      // Smooth autonomous 3D breathing & head-sway transform
+      const settle = Math.max(0, Math.min(1, (elapsed - 1.5) / 0.8));
+      const autoScale = 1 + settle * (0.025 * Math.sin(elapsed * 1.4));
+      const autoPanX = settle * (5.5 * Math.sin(elapsed * 0.95));
+      const autoPanY = settle * (4.0 * Math.cos(elapsed * 1.25));
+
+      ctx.save();
+      ctx.translate(w / 2 + autoPanX, h / 2 + autoPanY);
+      ctx.scale(autoScale, autoScale);
+      ctx.translate(-w / 2, -h / 2);
+
+      // Subtle crisp photo underlay (fades in after scatter so face is 100% sharp)
+      if (settle > 0) {
+        ctx.globalAlpha = 0.28 * settle;
+        ctx.drawImage(basePhotoCanvas, 0, 0, w, h);
+        ctx.globalAlpha = 1.0;
+      }
+
+      // Autonomous top-to-bottom glowing scanner wave every 3.5 seconds
+      const scanY = ((elapsed * 165) % (h + 180)) - 90;
+
+      // Autonomous periodic pulse ripple center (every 4.2s) when user isn't touching
+      const autoCycle = elapsed % 4.2;
+      const autoPulseActive = elapsed > 2.2 && autoCycle < 1.1;
+      const autoPulseRadius = (autoCycle / 1.1) * Math.min(w, h) * 0.55;
+      const autoPulseX = w * 0.5;
+      const autoPulseY = h * 0.44;
 
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-
-      const blink = getBlinkFactor(elapsed);
-      const swayX = Math.sin(elapsed * 1.1) * 1.6;
-      const breathY = Math.sin(elapsed * 1.8) * 1.4;
 
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
@@ -263,48 +254,58 @@
         let r = p.r, g = p.g, b = p.b;
 
         if (t >= 1) {
-          if (!p.isBg) {
-            // Subtle autonomous breathing & head sway
-            baseX += swayX * p.bodyFactor + Math.sin(elapsed * 1.6 + p.ty * 0.015) * 0.35;
-            baseY += breathY * p.bodyFactor;
-
-            // Living character shimmer
-            const wave = Math.sin(elapsed * 3.2 + p.ty * 0.04 + p.phase);
-            if (wave > 0.96) {
-              const altIdx = Math.min(CHARS.length - 1, Math.max(1, p.baseIdx + (Math.random() > 0.5 ? 1 : -1)));
-              ch = CHARS[altIdx];
-            }
-
-            // Natural eye blink transition
-            if (p.isEye && blink > 0.05) {
-              if (p.isEyelashLine && blink > 0.55) {
-                ch = '-';
-                r = Math.round(r * (1 - blink) + 45 * blink);
-                g = Math.round(g * (1 - blink) + 32 * blink);
-                b = Math.round(b * (1 - blink) + 28 * blink);
-              } else {
-                ch = '=';
-                r = Math.round(r * (1 - blink) + p.lidR * blink);
-                g = Math.round(g * (1 - blink) + p.lidG * blink);
-                b = Math.round(b * (1 - blink) + p.lidB * blink);
-              }
+          // 1. Scanner wave reaction (glows & morphs characters automatically)
+          const distScan = Math.abs(baseY - scanY);
+          if (distScan < 38) {
+            const scanFactor = 1 - distScan / 38;
+            scale += scanFactor * 0.35;
+            r = Math.min(255, Math.round(r + scanFactor * 75));
+            g = Math.min(255, Math.round(g + scanFactor * 95));
+            b = Math.min(255, Math.round(b + scanFactor * 110));
+            if (!p.isBg) {
+              ch = CHARS[(p.baseIdx + Math.floor(elapsed * 14)) % CHARS.length];
             }
           }
 
-          // Magnifying ripple wave on mouse/touch drag
+          // 2. Continuous living matrix shimmer
+          if (!p.isBg && Math.sin(elapsed * 4.5 + p.ty * 0.05 + p.phase) > 0.92) {
+            ch = CHARS[Math.min(CHARS.length - 1, Math.max(2, p.baseIdx + (Math.random() > 0.5 ? 2 : -2)))];
+          }
+
+          // 3. Autonomous periodic ripple wave
+          if (autoPulseActive && !p.isBg) {
+            const adx = baseX - autoPulseX;
+            const ady = baseY - autoPulseY;
+            const adist = Math.hypot(adx, ady);
+            const ringDiff = Math.abs(adist - autoPulseRadius);
+            if (ringDiff < 26 && adist > 1) {
+              const rf = 1 - ringDiff / 26;
+              p.vx += (adx / adist) * rf * 0.9;
+              p.vy += (ady / adist) * rf * 0.9;
+              scale += rf * 0.3;
+              r = Math.min(255, Math.round(r + rf * 50));
+              g = Math.min(255, Math.round(g + rf * 65));
+              b = Math.min(255, Math.round(b + rf * 80));
+            }
+          }
+
+          // 4. Interactive finger/mouse drag ripple
           if (pointer.active) {
-            const dx = (baseX + p.ox) - pointer.x;
-            const dy = (baseY + p.oy) - pointer.y;
+            const dx = (baseX + p.ox) - (pointer.x - autoPanX);
+            const dy = (baseY + p.oy) - (pointer.y - autoPanY);
             const dist = Math.hypot(dx, dy);
 
             if (dist < pointer.radius && dist > 0.1) {
               const force = 1 - dist / pointer.radius;
               const ripple = Math.sin(force * Math.PI);
-              p.vx += (dx / dist) * ripple * 2.6;
-              p.vy += (dy / dist) * ripple * 2.6;
-              scale = 1 + ripple * 0.45;
+              p.vx += (dx / dist) * ripple * 3.0;
+              p.vy += (dy / dist) * ripple * 3.0;
+              scale += ripple * 0.45;
+              r = Math.min(255, Math.round(r + ripple * 70));
+              g = Math.min(255, Math.round(g + ripple * 85));
+              b = Math.min(255, Math.round(b + ripple * 95));
               if (!p.isBg) {
-                ch = CHARS[Math.min(CHARS.length - 1, p.baseIdx + 2)];
+                ch = CHARS[Math.min(CHARS.length - 1, p.baseIdx + 3)];
               }
             }
           }
@@ -317,23 +318,22 @@
         p.ox += p.vx;
         p.oy += p.vy;
 
-        const finalX = baseX + p.ox;
-        const finalY = baseY + p.oy;
-
         ctx.font = `bold ${(p.size * scale).toFixed(1)}px "Courier New", monospace`;
         ctx.fillStyle = `rgb(${r},${g},${b})`;
-        ctx.fillText(ch, finalX, finalY);
+        ctx.fillText(ch, baseX + p.ox, baseY + p.oy);
       }
 
+      ctx.restore();
       animId = requestAnimationFrame(animate);
     }
 
+    // Cache-busting query so GitHub Pages always loads the latest photo
     currentImg.crossOrigin = "anonymous";
     currentImg.onload = () => resize();
-    currentImg.src = 'photo.jpg';
+    currentImg.src = 'photo.jpg?v=' + Date.now();
 
     zoomInBtn.addEventListener('click', () => {
-      zoomLevel = Math.min(2.8, zoomLevel + 0.2);
+      zoomLevel = Math.min(2.6, zoomLevel + 0.2);
       resize();
     });
 
