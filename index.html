@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Living ASCII Portrait</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #050608;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      font-family: 'Courier New', Courier, monospace;
+    }
+    canvas {
+      display: block;
+    }
+    .controls {
+      position: fixed;
+      bottom: 16px;
+      right: 16px;
+      display: flex;
+      gap: 8px;
+      opacity: 0.35;
+      transition: opacity 0.3s;
+      z-index: 10;
+    }
+    .controls:hover, .controls:active { opacity: 1; }
+    button, label {
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+    }
+    input[type="file"] { display: none; }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <div class="controls">
+    <button id="replayBtn">↻ Replay</button>
+    <label for="uploadInput">📷 Photo</label>
+    <input type="file" id="uploadInput" accept="image/*" />
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const replayBtn = document.getElementById('replayBtn');
+    const uploadInput = document.getElementById('uploadInput');
+
+    const CHARS = " .:-=+*#%@01";
+    let particles = [];
+    let animId = null;
+    let startTime = 0;
+    let currentImg = new Image();
+
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      if (currentImg.complete && currentImg.naturalWidth > 0) {
+        buildParticles(currentImg);
+      }
+    }
+    window.addEventListener('resize', resize);
+
+    function buildParticles(img) {
+      particles = [];
+      const w = canvas.width;
+      const h = canvas.height;
+
+      // Mobile/Tablet ke hisab se sharp face detail ke liye cell size
+      const cellSize = Math.max(5, Math.floor(Math.min(w, h) / 115));
+      const cols = Math.floor(w / cellSize);
+      const rows = Math.floor(h / cellSize);
+
+      const off = document.createElement('canvas');
+      off.width = cols;
+      off.height = rows;
+      const offCtx = off.getContext('2d');
+
+      // Image ko screen par center crop (cover) karke draw karein
+      const imgRatio = img.naturalWidth / img.naturalHeight;
+      const screenRatio = cols / rows;
+      let sx = 0, sy = 0, sw = img.naturalWidth, sh = img.naturalHeight;
+
+      if (imgRatio > screenRatio) {
+        sw = img.naturalHeight * screenRatio;
+        sx = (img.naturalWidth - sw) / 2;
+      } else {
+        sh = img.naturalWidth / screenRatio;
+        sy = (img.naturalHeight - sh) * 0.25; // Chehra upar-center me rakhne ke liye
+      }
+
+      offCtx.drawImage(img, sx, sy, sw, sh, 0, 0, cols, rows);
+      const data = offCtx.getImageData(0, 0, cols, rows).data;
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i = (y * cols + x) * 4;
+          let r = data[i];
+          let g = data[i + 1];
+          let b = data[i + 2];
+
+          // Night photo ke liye thoda brightness aur contrast boost
+          r = Math.min(255, Math.floor(r * 1.18 + 8));
+          g = Math.min(255, Math.floor(g * 1.18 + 8));
+          b = Math.min(255, Math.floor(b * 1.18 + 10));
+
+          const brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+          if (brightness < 0.06) continue; // Bahut dark pixels skip karein
+
+          const charIdx = Math.min(CHARS.length - 1, Math.floor(brightness * CHARS.length));
+          const targetX = x * cellSize + cellSize / 2;
+          const targetY = y * cellSize + cellSize / 2;
+
+          // Shuruat me random bikhri hui position
+          const angle = Math.random() * Math.PI * 2;
+          const dist = (Math.random() * 0.6 + 0.2) * Math.max(w, h);
+
+          particles.push({
+            tx: targetX,
+            ty: targetY,
+            sx: w / 2 + Math.cos(angle) * dist,
+            sy: h / 2 + Math.sin(angle) * dist,
+            char: CHARS[charIdx],
+            baseIdx: charIdx,
+            color: `rgb(${r},${g},${b})`,
+            brightness,
+            delay: Math.random() * 0.6,
+            phase: Math.random() * Math.PI * 2,
+            size: cellSize + 1
+          });
+        }
+      }
+
+      startTime = performance.now();
+      if (animId) cancelAnimationFrame(animId);
+      animate(startTime);
+    }
+
+    function animate(now) {
+      const elapsed = (now - startTime) / 1000;
+      ctx.fillStyle = 'rgba(5, 6, 8, 0.35)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        // 2.2 second me scatter se apni jagah par lock hoga
+        const t = Math.max(0, Math.min(1, (elapsed - p.delay) / 1.8));
+        const ease = 1 - Math.pow(1 - t, 3);
+
+        let x = p.sx + (p.tx - p.sx) * ease;
+        let y = p.sy + (p.ty - p.sy) * ease;
+
+        // Lock hone ke baad living shimmer / wave effect
+        let ch = p.char;
+        if (t >= 1) {
+          const wave = Math.sin(elapsed * 3 + p.ty * 0.03 + p.phase);
+          if (wave > 0.92) {
+            const altIdx = Math.min(CHARS.length - 1, Math.max(1, p.baseIdx + (Math.random() > 0.5 ? 1 : -1)));
+            ch = CHARS[altIdx];
+          }
+          y += Math.sin(elapsed * 2 + p.phase) * 0.6;
+        }
+
+        ctx.font = `bold ${p.size}px "Courier New", monospace`;
+        ctx.fillStyle = p.color;
+        ctx.fillText(ch, x, y);
+      }
+
+      animId = requestAnimationFrame(animate);
+    }
+
+    // Default photo.jpg load karein
+    currentImg.crossOrigin = "anonymous";
+    currentImg.onload = () => {
+      resize();
+    };
+    currentImg.src = 'photo.jpg';
+
+    replayBtn.addEventListener('click', () => {
+      if (currentImg.complete && currentImg.naturalWidth > 0) {
+        buildParticles(currentImg);
+      }
+    });
+
+    uploadInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        currentImg = new Image();
+        currentImg.onload = () => resize();
+        currentImg.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  </script>
+</body>
+</html>
