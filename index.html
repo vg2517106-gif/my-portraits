@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Ultra-Clear Living ASCII Portrait</title>
+  <title>Living ASCII Portrait</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -24,29 +24,64 @@
     }
     .controls {
       position: fixed;
-      bottom: 14px;
-      right: 14px;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
       display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
       gap: 6px;
-      opacity: 0.35;
-      transition: opacity 0.3s;
+      width: 94vw;
       z-index: 10;
     }
-    .controls:hover, .controls:active { opacity: 1; }
     button, label {
       background: rgba(15, 18, 24, 0.85);
       color: #fff;
       border: 1px solid rgba(255, 255, 255, 0.25);
-      padding: 7px 10px;
-      border-radius: 8px;
+      padding: 8px 11px;
+      border-radius: 10px;
       font-size: 12px;
+      font-weight: 600;
       cursor: pointer;
+      backdrop-filter: blur(6px);
+      user-select: none;
+    }
+    button:active, label:active {
+      transform: scale(0.96);
+    }
+    #recordBtn.recording {
+      background: rgba(210, 35, 45, 0.9);
+      border-color: #ff6b6b;
+      animation: pulseRec 1s infinite;
+    }
+    @keyframes pulseRec {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.65; }
     }
     input[type="file"] { display: none; }
+    #toast {
+      position: fixed;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 20, 28, 0.92);
+      color: #9be7ff;
+      border: 1px solid rgba(155, 231, 255, 0.35);
+      padding: 8px 14px;
+      border-radius: 20px;
+      font-size: 12px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s;
+      z-index: 20;
+      white-space: nowrap;
+    }
+    #toast.show { opacity: 1; }
   </style>
 </head>
 <body>
   <canvas id="canvas"></canvas>
+  <div id="toast">Video saved to Downloads!</div>
 
   <div class="controls">
     <button id="zoomOutBtn">−</button>
@@ -54,6 +89,7 @@
     <button id="replayBtn">↻ Replay</button>
     <label for="uploadInput">📷 Photo</label>
     <input type="file" id="uploadInput" accept="image/*" />
+    <button id="recordBtn">⏺ Record</button>
   </div>
 
   <script>
@@ -63,8 +99,9 @@
     const uploadInput = document.getElementById('uploadInput');
     const zoomInBtn = document.getElementById('zoomInBtn');
     const zoomOutBtn = document.getElementById('zoomOutBtn');
+    const recordBtn = document.getElementById('recordBtn');
+    const toast = document.getElementById('toast');
 
-    // Dense custom character scale for high-fidelity face mapping
     const CHARS = " .:-=+*#%@01";
     let particles = [];
     let animId = null;
@@ -73,10 +110,23 @@
     let zoomLevel = 1.38;
     let baseFontSize = 6;
 
+    // Video recording state
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let isRecording = false;
+    let recTimerId = null;
+    let recSeconds = 0;
+
     const basePhotoCanvas = document.createElement('canvas');
     const basePhotoCtx = basePhotoCanvas.getContext('2d');
 
     const pointer = { x: -9999, y: -9999, active: false, radius: 85 };
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 3000);
+    }
 
     function updatePointer(clientX, clientY) {
       pointer.x = clientX;
@@ -117,7 +167,6 @@
     function buildParticles(img, w, h) {
       particles = [];
 
-      // Balanced cell size for high-density sharp output (approx 125 columns)
       const cellSize = Math.max(3.6, Math.min(w, h) / 125);
       const cols = Math.floor(w / cellSize);
       const rows = Math.floor(h / cellSize);
@@ -138,11 +187,10 @@
       const sw = baseW / zoomLevel;
       const sh = baseH / zoomLevel;
       const centerX = img.naturalWidth * 0.50;
-      const centerY = img.naturalHeight * 0.57;
+      const centerY = img.naturalHeight * 0.55;
       const sx = Math.max(0, Math.min(img.naturalWidth - sw, centerX - sw / 2));
       const sy = Math.max(0, Math.min(img.naturalHeight - sh, centerY - sh / 2));
 
-      // Enhanced crisp HD face underlay for maximum visual clarity
       basePhotoCtx.clearRect(0, 0, w, h);
       basePhotoCtx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
 
@@ -160,7 +208,6 @@
           let g = data[i + 1];
           let b = data[i + 2];
 
-          // High-contrast photo restoration (prevents washing out under flash glare)
           r = Math.round(Math.pow(r / 255, 1.25) * 235);
           g = Math.round(Math.pow(g / 255, 1.30) * 228);
           b = Math.round(Math.pow(b / 255, 1.32) * 224);
@@ -223,9 +270,8 @@
       ctx.scale(autoScale, autoScale);
       ctx.translate(-w / 2, -h / 2);
 
-      // Superimposed sharp photo overlay for uncompromised portrait identification
       if (settle > 0) {
-        ctx.globalAlpha = 0.32 * settle;
+        ctx.globalAlpha = 0.34 * settle;
         ctx.drawImage(basePhotoCanvas, 0, 0, w, h);
         ctx.globalAlpha = 1.0;
       }
@@ -256,7 +302,6 @@
         let highlight = false;
 
         if (t >= 1) {
-          // Autonomous Scan Lines
           if (Math.abs(baseY - scanY) < 28) {
             highlight = true;
             if (!p.isBg) {
@@ -264,12 +309,10 @@
             }
           }
 
-          // Random Micro-Shimmer
           if (!p.isBg && Math.sin(elapsed * 4.5 + p.ty * 0.05 + p.phase) > 0.94) {
             ch = CHARS[Math.min(CHARS.length - 1, Math.max(2, p.baseIdx + (Math.random() > 0.5 ? 2 : -2)))];
           }
 
-          // Random Wave Impulse
           if (autoPulseActive && !p.isBg) {
             const adx = baseX - autoPulseX;
             const ady = baseY - autoPulseY;
@@ -283,7 +326,6 @@
             }
           }
 
-          // Interactive Circular Rippling (no frame lag or stacking)
           if (pointer.active) {
             const dx = (baseX + p.ox) - px;
             const dy = (baseY + p.oy) - py;
@@ -315,6 +357,92 @@
       ctx.restore();
       animId = requestAnimationFrame(animate);
     }
+
+    function getSupportedMime() {
+      const types = [
+        'video/mp4',
+        'video/webm;codecs=vp9',
+        'video/webm;codecs=vp8',
+        'video/webm'
+      ];
+      for (const t of types) {
+        if (window.MediaRecorder && MediaRecorder.isTypeSupported(t)) {
+          return t;
+        }
+      }
+      return '';
+    }
+
+    function startRecording() {
+      if (!canvas.captureStream || !window.MediaRecorder) {
+        showToast('Browser recording supported nahi hai');
+        return;
+      }
+
+      // Replay animation from start for a clean intro
+      if (currentImg.complete && currentImg.naturalWidth > 0) {
+        buildParticles(currentImg, canvas.width, canvas.height);
+      }
+
+      const stream = canvas.captureStream(30);
+      const mimeType = getSupportedMime();
+      recordedChunks = [];
+
+      try {
+        mediaRecorder = mimeType
+          ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 5000000 })
+          : new MediaRecorder(stream);
+      } catch (err) {
+        showToast('Recording start nahi ho payi');
+        return;
+      }
+
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+      };
+
+      mediaRecorder.onstop = () => {
+        const ext = (mimeType && mimeType.includes('mp4')) ? 'mp4' : 'webm';
+        const blob = new Blob(recordedChunks, { type: mimeType || 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `ascii-portrait-${Date.now()}.${ext}`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        showToast(`Video (${ext.toUpperCase()}) saved!`);
+      };
+
+      mediaRecorder.start();
+      isRecording = true;
+      recSeconds = 0;
+      recordBtn.classList.add('recording');
+      recordBtn.textContent = '⏹ Stop (0s)';
+
+      recTimerId = setInterval(() => {
+        recSeconds++;
+        recordBtn.textContent = `⏹ Stop (${recSeconds}s)`;
+        if (recSeconds >= 15) stopRecording(); // Auto-stop at 15s for Reels
+      }, 1000);
+    }
+
+    function stopRecording() {
+      if (!isRecording) return;
+      isRecording = false;
+      clearInterval(recTimerId);
+      recordBtn.classList.remove('recording');
+      recordBtn.textContent = '⏺ Record';
+      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        mediaRecorder.stop();
+      }
+    }
+
+    recordBtn.addEventListener('click', () => {
+      if (isRecording) stopRecording();
+      else startRecording();
+    });
 
     currentImg.crossOrigin = "anonymous";
     currentImg.onload = () => resize();
