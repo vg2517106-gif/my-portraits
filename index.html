@@ -109,21 +109,22 @@
     let currentImg = new Image();
     let zoomLevel = 1.42;
     let baseFontSize = 6;
-    let zoomFontSize = 7;
+    let zoomFontSize = 8;
 
-    // Crisp photo underlay so facial identity matches 100%
+    // Crisp photo underlay (locked from v15 so face & shirt stay 100% clear)
     const basePhotoCanvas = document.createElement('canvas');
     const basePhotoCtx = basePhotoCanvas.getContext('2d');
 
-    // Transparent water-ripple magnifier state (matches 0:17 - 0:18 in reference video)
-    const lens = {
+    // Interactive touch/mouse pointer state
+    const pointer = {
       x: -9999,
       y: -9999,
-      targetX: -9999,
-      targetY: -9999,
+      prevX: -9999,
+      prevY: -9999,
+      vx: 0,
+      vy: 0,
       active: false,
-      strength: 0,
-      radius: 62
+      radius: 85
     };
 
     // Video recording state
@@ -151,30 +152,40 @@
       setTimeout(() => toast.classList.remove('show'), 3000);
     }
 
-    function setPointer(x, y) {
-      if (!lens.active) {
-        lens.x = x;
-        lens.y = y;
+    function updatePointer(x, y, isStart) {
+      if (isStart || !pointer.active) {
+        pointer.prevX = x;
+        pointer.prevY = y;
+        pointer.vx = 0;
+        pointer.vy = 0;
+      } else {
+        pointer.vx = (x - pointer.prevX) * 0.45;
+        pointer.vy = (y - pointer.prevY) * 0.45;
+        pointer.prevX = x;
+        pointer.prevY = y;
       }
-      lens.targetX = x;
-      lens.targetY = y;
-      lens.active = true;
+      pointer.x = x;
+      pointer.y = y;
+      pointer.active = true;
     }
 
-    window.addEventListener('mousemove', (e) => setPointer(e.clientX, e.clientY));
-    window.addEventListener('mousedown', (e) => setPointer(e.clientX, e.clientY));
-    window.addEventListener('mouseleave', () => { lens.active = false; });
+    window.addEventListener('mousemove', (e) => {
+      if (e.buttons > 0) updatePointer(e.clientX, e.clientY, false);
+    });
+    window.addEventListener('mousedown', (e) => updatePointer(e.clientX, e.clientY, true));
+    window.addEventListener('mouseup', () => { pointer.active = false; });
+    window.addEventListener('mouseleave', () => { pointer.active = false; });
 
     window.addEventListener('touchstart', (e) => {
-      if (e.touches.length > 0) setPointer(e.touches[0].clientX, e.touches[0].clientY);
+      if (e.touches.length > 0) updatePointer(e.touches[0].clientX, e.touches[0].clientY, true);
     }, { passive: true });
 
     window.addEventListener('touchmove', (e) => {
-      if (e.touches.length > 0) setPointer(e.touches[0].clientX, e.touches[0].clientY);
+      if (e.touches.length > 0) updatePointer(e.touches[0].clientX, e.touches[0].clientY, false);
     }, { passive: true });
 
-    window.addEventListener('touchend', () => { lens.active = false; });
-    window.addEventListener('touchcancel', () => { lens.active = false; });
+    window.addEventListener('touchend', () => { pointer.active = false; });
+    window.addEventListener('touchcancel', () => { pointer.active = false; });
 
     function resize() {
       const w = window.innerWidth;
@@ -194,12 +205,11 @@
     function buildParticles(img, w, h) {
       particles = [];
 
-      // ~128-column ASCII grid: crisp matrix texture + 60fps smooth on tablet/phone
       const cellSize = Math.max(3.5, Math.min(w, h) / 128);
       const cols = Math.floor(w / cellSize);
       const rows = Math.floor(h / cellSize);
       baseFontSize = Math.max(5, Math.round(cellSize * 1.24));
-      zoomFontSize = Math.round(baseFontSize * 1.28);
+      zoomFontSize = Math.round(baseFontSize * 1.38);
 
       const imgRatio = img.naturalWidth / img.naturalHeight;
       const screenRatio = cols / rows;
@@ -220,7 +230,6 @@
       const sx = Math.max(0, Math.min(img.naturalWidth - sw, centerX - sw / 2));
       const sy = Math.max(0, Math.min(img.naturalHeight - sh, centerY - sh / 2));
 
-      // Draw balanced HD photo underlay (preserves 100% facial identity & natural shirt tones)
       basePhotoCtx.clearRect(0, 0, w, h);
       basePhotoCtx.filter = 'contrast(1.10) brightness(0.98) saturate(1.12)';
       basePhotoCtx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
@@ -240,7 +249,6 @@
           let g = data[i + 1];
           let b = data[i + 2];
 
-          // Balanced tone curve so flash highlights never turn white
           r = Math.pow(r / 255, 1.18) * 238;
           g = Math.pow(g / 255, 1.22) * 232;
           b = Math.pow(b / 255, 1.25) * 228;
@@ -255,7 +263,6 @@
           const targetX = x * cellSize + cellSize / 2;
           const targetY = y * cellSize + cellSize / 2;
 
-          // Center burst assembly (matches 0:04 - 0:06 in reference video)
           const angle = Math.random() * Math.PI * 2;
           const dist = (Math.random() * 0.42 + 0.03) * Math.min(w, h);
 
@@ -268,13 +275,14 @@
             ty: targetY,
             sx: w / 2 + Math.cos(angle) * dist,
             sy: h / 2 + Math.sin(angle) * dist,
+            ox: 0,
+            oy: 0,
+            vx: 0,
+            vy: 0,
             char: isBg ? ':' : CHARS[charIdx],
             baseIdx: charIdx,
             isBg,
             isHair,
-            r: finalR,
-            g: finalG,
-            b: finalB,
             colorStr: `rgb(${finalR},${finalG},${finalB})`,
             delay: isBg ? 0 : Math.random() * 0.32,
             phase: x * 0.22 + Math.random() * 1.5
@@ -292,47 +300,16 @@
       const w = canvas.width;
       const h = canvas.height;
 
-      if (lens.active) {
-        lens.x += (lens.targetX - lens.x) * 0.35;
-        lens.y += (lens.targetY - lens.y) * 0.35;
-        lens.strength += (1 - lens.strength) * 0.25;
-      } else {
-        lens.strength += (0 - lens.strength) * 0.20;
-      }
-
-      // Brief trail during 0 - 1.35s assembly, solid dark matrix afterwards
       ctx.fillStyle = elapsed < 1.35 ? 'rgba(6, 7, 10, 0.45)' : '#06070a';
       ctx.fillRect(0, 0, w, h);
 
       const settle = Math.max(0, Math.min(1, (elapsed - 1.15) / 0.55));
 
-      // 1. Real photo underlay (keeps face 100% identical to your original photo)
+      // 1. Crisp HD photo underlay (stays steady -> zero white/yellow circle blobs)
       if (settle > 0) {
         ctx.globalAlpha = 0.44 * settle;
         ctx.drawImage(basePhotoCanvas, 0, 0, w, h);
         ctx.globalAlpha = 1.0;
-      }
-
-      // 2. Clean local zoom inside finger/cursor lens (clears first so NO whiteout blob ever appears)
-      const hasLens = settle > 0.5 && lens.strength > 0.02;
-      if (hasLens) {
-        const activeR = lens.radius * lens.strength;
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(lens.x, lens.y, activeR, 0, Math.PI * 2);
-        ctx.clip();
-
-        ctx.fillStyle = '#06070a';
-        ctx.fillRect(lens.x - activeR, lens.y - activeR, activeR * 2, activeR * 2);
-
-        const localZoom = 1 + 0.26 * lens.strength;
-        ctx.translate(lens.x, lens.y);
-        ctx.scale(localZoom, localZoom);
-        ctx.translate(-lens.x, -lens.y);
-
-        ctx.globalAlpha = 0.44 * settle;
-        ctx.drawImage(basePhotoCanvas, 0, 0, w, h);
-        ctx.restore();
       }
 
       const normalFont = `bold ${baseFontSize}px "Courier New", monospace`;
@@ -341,27 +318,26 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      const rSq = lens.radius * lens.radius;
+      const rSq = pointer.radius * pointer.radius;
       const breatheY = elapsed > 1.5 ? Math.sin(elapsed * 1.5) * 0.6 : 0;
 
-      // 3. Living ASCII characters on top
+      // 2. Living ASCII characters with visible touch dispersion + cyan wave
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
         const t = Math.max(0, Math.min(1, (elapsed - p.delay) / 1.25));
         const ease = 1 - Math.pow(1 - t, 3);
 
-        let x = p.sx + (p.tx - p.sx) * ease;
-        let y = p.sy + (p.ty - p.sy) * ease;
+        let baseX = p.sx + (p.tx - p.sx) * ease;
+        let baseY = p.sy + (p.ty - p.sy) * ease;
         let ch = p.char;
-        let magnified = false;
+        let activeTouch = false;
 
         if (t >= 1) {
           if (!p.isBg) {
-            y += breatheY * (1 - p.ty / h);
+            baseY += breatheY * (1 - p.ty / h);
 
-            // Living shimmer on hair & edges
             if (p.isHair) {
-              x += Math.sin(elapsed * 2.2 + p.ty * 0.03 + p.phase) * 0.9;
+              baseX += Math.sin(elapsed * 2.2 + p.ty * 0.03 + p.phase) * 0.9;
             }
             if (Math.sin(elapsed * 3.2 + p.ty * 0.04 + p.phase) > 0.955) {
               const alt = Math.min(CHARS.length - 1, Math.max(2, p.baseIdx + (Math.random() > 0.5 ? 1 : -1)));
@@ -369,31 +345,46 @@
             }
           }
 
-          // Smooth spherical water-droplet refraction under finger/cursor (matches 0:17 - 0:18)
-          if (hasLens) {
-            const dx = x - lens.x;
-            const dy = y - lens.y;
+          // Visible ASCII ripple + zoom + cyan glow under finger/mouse
+          if (pointer.active) {
+            const dx = (baseX + p.ox) - pointer.x;
+            const dy = (baseY + p.oy) - pointer.y;
             const distSq = dx * dx + dy * dy;
 
-            if (distSq < rSq && distSq > 0.01) {
+            if (distSq < rSq && distSq > 0.1) {
               const dist = Math.sqrt(distSq);
-              const norm = dist / lens.radius;
-              const bulge = Math.sin(norm * Math.PI) * 0.28 * lens.strength;
-              x += dx * bulge;
-              y += dy * bulge;
-
-              if (norm < 0.72 && lens.strength > 0.35) {
-                magnified = true;
+              const falloff = 1 - dist / pointer.radius;
+              const wave = Math.sin(falloff * Math.PI);
+              p.vx += (dx / dist) * wave * 2.6 + pointer.vx * falloff * 0.35;
+              p.vy += (dy / dist) * wave * 2.6 + pointer.vy * falloff * 0.35;
+              activeTouch = true;
+              if (!p.isBg) {
+                ch = CHARS[Math.min(CHARS.length - 1, p.baseIdx + 2)];
               }
             }
           }
         }
 
-        if (magnified) ctx.font = zoomFont;
-        ctx.fillStyle = p.colorStr;
-        ctx.fillText(ch, x, y);
-        if (magnified) ctx.font = normalFont;
+        // Clamped spring return so characters bounce back smoothly without piling up
+        p.vx = Math.max(-14, Math.min(14, (p.vx - p.ox * 0.16) * 0.78));
+        p.vy = Math.max(-14, Math.min(14, (p.vy - p.oy * 0.16) * 0.78));
+        p.ox += p.vx;
+        p.oy += p.vy;
+
+        const isDisplaced = activeTouch || (p.ox * p.ox + p.oy * p.oy > 6);
+        if (isDisplaced) {
+          ctx.font = zoomFont;
+          ctx.fillStyle = '#9be7ff';
+          ctx.fillText(ch, baseX + p.ox, baseY + p.oy);
+          ctx.font = normalFont;
+        } else {
+          ctx.fillStyle = p.colorStr;
+          ctx.fillText(ch, baseX, baseY);
+        }
       }
+
+      pointer.vx *= 0.8;
+      pointer.vy *= 0.8;
 
       animId = requestAnimationFrame(animate);
     }
