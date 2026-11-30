@@ -2,21 +2,25 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Living ASCII Portrait</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      background: #050608;
+      background: #040507;
       overflow: hidden;
       display: flex;
       justify-content: center;
       align-items: center;
       height: 100vh;
+      width: 100vw;
       font-family: 'Courier New', Courier, monospace;
+      touch-action: none;
     }
     canvas {
       display: block;
+      width: 100vw;
+      height: 100vh;
     }
     .controls {
       position: fixed;
@@ -24,20 +28,19 @@
       right: 16px;
       display: flex;
       gap: 8px;
-      opacity: 0.35;
+      opacity: 0.3;
       transition: opacity 0.3s;
       z-index: 10;
     }
     .controls:hover, .controls:active { opacity: 1; }
     button, label {
-      background: rgba(255, 255, 255, 0.12);
+      background: rgba(20, 22, 28, 0.75);
       color: #fff;
       border: 1px solid rgba(255, 255, 255, 0.25);
       padding: 8px 12px;
       border-radius: 8px;
       font-size: 12px;
       cursor: pointer;
-      backdrop-filter: blur(6px);
     }
     input[type="file"] { display: none; }
   </style>
@@ -57,28 +60,52 @@
     const replayBtn = document.getElementById('replayBtn');
     const uploadInput = document.getElementById('uploadInput');
 
-    const CHARS = " .:-=+*#%@01";
+    const CHARS = " .,:;-=+*#%@01";
     let particles = [];
     let animId = null;
     let startTime = 0;
     let currentImg = new Image();
 
+    // Mouse & Touch pointer state for interactive drag ripple
+    const pointer = { x: -9999, y: -9999, active: false, radius: 75 };
+
+    function updatePointer(clientX, clientY) {
+      pointer.x = clientX;
+      pointer.y = clientY;
+      pointer.active = true;
+    }
+
+    window.addEventListener('mousemove', (e) => updatePointer(e.clientX, e.clientY));
+    window.addEventListener('mousedown', (e) => updatePointer(e.clientX, e.clientY));
+    window.addEventListener('mouseleave', () => { pointer.active = false; });
+
+    window.addEventListener('touchstart', (e) => {
+      if (e.touches.length > 0) updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+
+    window.addEventListener('touchmove', (e) => {
+      if (e.touches.length > 0) updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+
+    window.addEventListener('touchend', () => { pointer.active = false; });
+
     function resize() {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
       if (currentImg.complete && currentImg.naturalWidth > 0) {
-        buildParticles(currentImg);
+        buildParticles(currentImg, w, h);
       }
     }
     window.addEventListener('resize', resize);
 
-    function buildParticles(img) {
+    function buildParticles(img, w, h) {
       particles = [];
-      const w = canvas.width;
-      const h = canvas.height;
-
-      // Mobile/Tablet ke hisab se sharp face detail ke liye cell size
-      const cellSize = Math.max(5, Math.floor(Math.min(w, h) / 115));
+      const cellSize = Math.max(2.6, Math.min(w, h) / 155);
       const cols = Math.floor(w / cellSize);
       const rows = Math.floor(h / cellSize);
 
@@ -87,17 +114,18 @@
       off.height = rows;
       const offCtx = off.getContext('2d');
 
-      // Image ko screen par center crop (cover) karke draw karein
       const imgRatio = img.naturalWidth / img.naturalHeight;
       const screenRatio = cols / rows;
       let sx = 0, sy = 0, sw = img.naturalWidth, sh = img.naturalHeight;
 
       if (imgRatio > screenRatio) {
-        sw = img.naturalHeight * screenRatio;
+        sh = img.naturalHeight * 0.78;
+        sy = img.naturalHeight * 0.20;
+        sw = sh * screenRatio;
         sx = (img.naturalWidth - sw) / 2;
       } else {
         sh = img.naturalWidth / screenRatio;
-        sy = (img.naturalHeight - sh) * 0.25; // Chehra upar-center me rakhne ke liye
+        sy = Math.max(0, (img.naturalHeight - sh) * 0.65);
       }
 
       offCtx.drawImage(img, sx, sy, sw, sh, 0, 0, cols, rows);
@@ -110,34 +138,37 @@
           let g = data[i + 1];
           let b = data[i + 2];
 
-          // Night photo ke liye thoda brightness aur contrast boost
-          r = Math.min(255, Math.floor(r * 1.18 + 8));
-          g = Math.min(255, Math.floor(g * 1.18 + 8));
-          b = Math.min(255, Math.floor(b * 1.18 + 10));
+          r = Math.min(255, Math.max(0, ((r - 128) * 1.25 + 128) * 1.12));
+          g = Math.min(255, Math.max(0, ((g - 128) * 1.25 + 128) * 1.12));
+          b = Math.min(255, Math.max(0, ((b - 128) * 1.25 + 128) * 1.12));
 
           const brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-          if (brightness < 0.06) continue; // Bahut dark pixels skip karein
+          if (brightness < 0.04) continue;
 
           const charIdx = Math.min(CHARS.length - 1, Math.floor(brightness * CHARS.length));
           const targetX = x * cellSize + cellSize / 2;
           const targetY = y * cellSize + cellSize / 2;
 
-          // Shuruat me random bikhri hui position
           const angle = Math.random() * Math.PI * 2;
-          const dist = (Math.random() * 0.6 + 0.2) * Math.max(w, h);
+          const dist = (Math.random() * 0.55 + 0.15) * Math.max(w, h);
 
           particles.push({
             tx: targetX,
             ty: targetY,
             sx: w / 2 + Math.cos(angle) * dist,
             sy: h / 2 + Math.sin(angle) * dist,
+            ox: 0,
+            oy: 0,
+            vx: 0,
+            vy: 0,
             char: CHARS[charIdx],
             baseIdx: charIdx,
-            color: `rgb(${r},${g},${b})`,
-            brightness,
-            delay: Math.random() * 0.6,
+            r: Math.round(r),
+            g: Math.round(g),
+            b: Math.round(b),
+            delay: Math.random() * 0.45,
             phase: Math.random() * Math.PI * 2,
-            size: cellSize + 1
+            size: Math.max(4.5, cellSize * 1.45)
           });
         }
       }
@@ -149,50 +180,92 @@
 
     function animate(now) {
       const elapsed = (now - startTime) / 1000;
-      ctx.fillStyle = 'rgba(5, 6, 8, 0.35)';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+
+      ctx.fillStyle = elapsed < 2.1 ? 'rgba(4, 5, 7, 0.55)' : '#040507';
+      ctx.fillRect(0, 0, w, h);
 
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
-        // 2.2 second me scatter se apni jagah par lock hoga
-        const t = Math.max(0, Math.min(1, (elapsed - p.delay) / 1.8));
+        const t = Math.max(0, Math.min(1, (elapsed - p.delay) / 1.6));
         const ease = 1 - Math.pow(1 - t, 3);
 
-        let x = p.sx + (p.tx - p.sx) * ease;
-        let y = p.sy + (p.ty - p.sy) * ease;
-
-        // Lock hone ke baad living shimmer / wave effect
+        let baseX = p.sx + (p.tx - p.sx) * ease;
+        let baseY = p.sy + (p.ty - p.sy) * ease;
         let ch = p.char;
+        let sizeBoost = 1;
+        let brightBoost = 0;
+
         if (t >= 1) {
-          const wave = Math.sin(elapsed * 3 + p.ty * 0.03 + p.phase);
-          if (wave > 0.92) {
+          // Subtle living sway / shimmer
+          baseX += Math.sin(elapsed * 1.8 + p.ty * 0.015) * 0.6;
+          const wave = Math.sin(elapsed * 3.5 + p.ty * 0.04 + p.phase);
+          if (wave > 0.94) {
             const altIdx = Math.min(CHARS.length - 1, Math.max(1, p.baseIdx + (Math.random() > 0.5 ? 1 : -1)));
             ch = CHARS[altIdx];
           }
-          y += Math.sin(elapsed * 2 + p.phase) * 0.6;
+
+          // Interactive circular ripple & repel on mouse/touch drag
+          if (pointer.active) {
+            const dx = (baseX + p.ox) - pointer.x;
+            const dy = (baseY + p.oy) - pointer.y;
+            const dist = Math.hypot(dx, dy);
+
+            if (dist < pointer.radius && dist > 0.1) {
+              const force = (1 - dist / pointer.radius);
+              const ripple = Math.sin(force * Math.PI);
+              p.vx += (dx / dist) * ripple * 2.8;
+              p.vy += (dy / dist) * ripple * 2.8;
+              sizeBoost = 1 + ripple * 0.45;
+              brightBoost = Math.round(ripple * 55);
+              ch = CHARS[Math.min(CHARS.length - 1, p.baseIdx + 2)];
+            }
+          }
         }
 
-        ctx.font = `bold ${p.size}px "Courier New", monospace`;
-        ctx.fillStyle = p.color;
-        ctx.fillText(ch, x, y);
+        // Spring physics so displaced characters smoothly snap back
+        p.vx += -p.ox * 0.14;
+        p.vy += -p.oy * 0.14;
+        p.vx *= 0.78;
+        p.vy *= 0.78;
+        p.ox += p.vx;
+        p.oy += p.vy;
+
+        const finalX = baseX + p.ox;
+        const finalY = baseY + p.oy;
+
+        ctx.font = `bold ${(p.size * sizeBoost).toFixed(1)}px "Courier New", monospace`;
+        if (brightBoost > 0) {
+          ctx.fillStyle = `rgb(${Math.min(255, p.r + brightBoost)},${Math.min(255, p.g + brightBoost)},${Math.min(255, p.b + brightBoost)})`;
+        } else {
+          ctx.fillStyle = `rgb(${p.r},${p.g},${p.b})`;
+        }
+        ctx.fillText(ch, finalX, finalY);
+      }
+
+      // Subtle circular ring around cursor/finger while dragging
+      if (pointer.active) {
+        ctx.beginPath();
+        ctx.arc(pointer.x, pointer.y, pointer.radius * 0.55, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
       }
 
       animId = requestAnimationFrame(animate);
     }
 
-    // Default photo.jpg load karein
     currentImg.crossOrigin = "anonymous";
-    currentImg.onload = () => {
-      resize();
-    };
+    currentImg.onload = () => resize();
     currentImg.src = 'photo.jpg';
 
     replayBtn.addEventListener('click', () => {
       if (currentImg.complete && currentImg.naturalWidth > 0) {
-        buildParticles(currentImg);
+        buildParticles(currentImg, window.innerWidth, window.innerHeight);
       }
     });
 
