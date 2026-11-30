@@ -107,7 +107,6 @@
     const recordBtn = document.getElementById('recordBtn');
     const toast = document.getElementById('toast');
 
-    // Full-bodied characters for the subject so skin & eyes form a solid, sharp portrait without any photo layer
     const SUBJECT_CHARS = "+*=10%#@W";
     let particles = [];
     let ripples = [];
@@ -122,7 +121,6 @@
     let lastDropX = -9999;
     let lastDropY = -9999;
 
-    // Borderless organic touch/drag distortion state
     const lens = {
       x: -9999,
       y: -9999,
@@ -133,7 +131,6 @@
       sigma: 46
     };
 
-    // Video recording state
     let mediaRecorder = null;
     let recordedChunks = [];
     let isRecording = false;
@@ -213,7 +210,6 @@
       particles = [];
       ripples = [];
 
-      // High-density ~146-column pure ASCII grid (zero underlying photo needed)
       const cellSize = Math.max(3.2, Math.min(w, h) / 146);
       const cols = Math.floor(w / cellSize);
       const rows = Math.floor(h / cellSize);
@@ -244,13 +240,11 @@
       off.width = cols;
       off.height = rows;
       const offCtx = off.getContext('2d');
-      // Subtle smoothing removes JPEG grain while keeping eyes, eyebrows, nose & lips clean
       offCtx.filter = 'blur(0.45px)';
       offCtx.drawImage(img, sx, sy, sw, sh, 0, 0, cols, rows);
       offCtx.filter = 'none';
       const raw = offCtx.getImageData(0, 0, cols, rows).data;
 
-      // Local feature contrast + flash highlight recovery
       const proc = new Uint8ClampedArray(raw.length);
       for (let y = 0; y < rows; y++) {
         for (let x = 0; x < cols; x++) {
@@ -267,7 +261,6 @@
               val = val + (center - neighbors) * 0.34;
             }
             val = Math.max(0, Math.min(255, val));
-            // Tame bright flash glare so skin tones & shirt folds remain rich
             val = Math.pow(val / 255, 1.18) * 238;
             proc[i + c] = Math.min(248, Math.max(0, Math.round(val)));
           }
@@ -284,7 +277,6 @@
           let g = proc[i + 1];
           let b = proc[i + 2];
 
-          // Slight saturation boost so skin & shirt stand out crisply against dark background
           const avg = (r + g + b) / 3;
           r = Math.min(248, Math.max(0, Math.round(avg + (r - avg) * 1.16)));
           g = Math.min(248, Math.max(0, Math.round(avg + (g - avg) * 1.16)));
@@ -294,7 +286,6 @@
           const isBg = brightness < 0.085;
           const isHair = !isBg && brightness < 0.24 && y < rows * 0.45;
 
-          // Subject uses dense glyphs (+*=10%#@W) so face has zero hollow gaps; dark features show via RGB color
           const charIdx = isBg
             ? 0
             : Math.min(SUBJECT_CHARS.length - 1, Math.floor(brightness * SUBJECT_CHARS.length));
@@ -302,7 +293,6 @@
           const targetX = x * cellSize + cellSize / 2;
           const targetY = y * cellSize + cellSize / 2;
 
-          // Center radial burst assembly
           const dx = targetX - cx;
           const dy = targetY - cy;
           const angle = Math.atan2(dy, dx) + (Math.random() - 0.5) * 0.85;
@@ -349,7 +339,6 @@
         lens.strength += (0 - lens.strength) * 0.20;
       }
 
-      // 100% pure dark canvas — NO pasted raster photo underneath!
       ctx.fillStyle = elapsed < 1.35 ? 'rgba(5, 6, 8, 0.45)' : '#050608';
       ctx.fillRect(0, 0, w, h);
 
@@ -389,13 +378,6 @@
 
             if (p.isHair) {
               x += Math.sin(elapsed * 2.2 + p.ty * 0.03 + p.phase) * 0.95;
-            }
-            // Subtle autonomous code shimmer
-            const shimmer = Math.sin(elapsed * 2.8 - p.phase);
-            if (shimmer > 0.95) {
-              const alt = (p.baseIdx + 1) % SUBJECT_CHARS.length;
-              ch = SUBJECT_CHARS[alt];
-              boost = 14;
             }
           }
 
