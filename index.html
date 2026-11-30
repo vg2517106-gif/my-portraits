@@ -7,7 +7,7 @@
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      background: #06070a;
+      background: #050608;
       overflow: hidden;
       display: flex;
       justify-content: center;
@@ -107,23 +107,20 @@
     const recordBtn = document.getElementById('recordBtn');
     const toast = document.getElementById('toast');
 
-    const CHARS = " .:-=+*#%@01";
+    // Full-bodied characters for the subject so skin & eyes form a solid, sharp portrait without any photo layer
+    const SUBJECT_CHARS = "+*=10%#@W";
     let particles = [];
     let ripples = [];
     let animId = null;
     let startTime = 0;
     let currentImg = new Image();
-    let zoomLevel = 1.40;
+    let zoomLevel = 1.45;
     let baseFontSize = 6;
     let midFontSize = 7;
     let maxFontSize = 9;
     let lastDropTime = 0;
     let lastDropX = -9999;
     let lastDropY = -9999;
-
-    // Crisp HD photo underlay (100% clear face & shirt)
-    const basePhotoCanvas = document.createElement('canvas');
-    const basePhotoCtx = basePhotoCanvas.getContext('2d');
 
     // Borderless organic touch/drag distortion state
     const lens = {
@@ -172,9 +169,9 @@
 
       const now = performance.now();
       const dist = Math.hypot(x - lastDropX, y - lastDropY);
-      if (isStart || now - lastDropTime > 32 || dist > 14) {
+      if (isStart || now - lastDropTime > 30 || dist > 13) {
         ripples.push({ x, y, born: now });
-        if (ripples.length > 14) ripples.shift();
+        if (ripples.length > 15) ripples.shift();
         lastDropTime = now;
         lastDropX = x;
         lastDropY = y;
@@ -204,10 +201,7 @@
       const h = window.innerHeight;
       canvas.width = w;
       canvas.height = h;
-
-      basePhotoCanvas.width = w;
-      basePhotoCanvas.height = h;
-      lens.sigma = Math.max(40, Math.round(Math.min(w, h) * 0.075));
+      lens.sigma = Math.max(42, Math.round(Math.min(w, h) * 0.08));
 
       if (currentImg.complete && currentImg.naturalWidth > 0) {
         buildParticles(currentImg, w, h);
@@ -219,12 +213,13 @@
       particles = [];
       ripples = [];
 
-      const cellSize = Math.max(3.5, Math.min(w, h) / 130);
+      // High-density ~146-column pure ASCII grid (zero underlying photo needed)
+      const cellSize = Math.max(3.2, Math.min(w, h) / 146);
       const cols = Math.floor(w / cellSize);
       const rows = Math.floor(h / cellSize);
-      baseFontSize = Math.max(5, Math.round(cellSize * 1.22));
-      midFontSize = Math.round(baseFontSize * 1.22);
-      maxFontSize = Math.round(baseFontSize * 1.46);
+      baseFontSize = Math.max(5, Math.round(cellSize * 1.32));
+      midFontSize = Math.round(baseFontSize * 1.24);
+      maxFontSize = Math.round(baseFontSize * 1.48);
 
       const imgRatio = img.naturalWidth / img.naturalHeight;
       const screenRatio = cols / rows;
@@ -241,56 +236,88 @@
       const sw = baseW / zoomLevel;
       const sh = baseH / zoomLevel;
       const centerX = img.naturalWidth * 0.50;
-      const centerY = img.naturalHeight * 0.55;
+      const centerY = img.naturalHeight * 0.54;
       const sx = Math.max(0, Math.min(img.naturalWidth - sw, centerX - sw / 2));
       const sy = Math.max(0, Math.min(img.naturalHeight - sh, centerY - sh / 2));
-
-      basePhotoCtx.clearRect(0, 0, w, h);
-      basePhotoCtx.filter = 'contrast(1.10) brightness(0.98) saturate(1.12)';
-      basePhotoCtx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
-      basePhotoCtx.filter = 'none';
 
       const off = document.createElement('canvas');
       off.width = cols;
       off.height = rows;
       const offCtx = off.getContext('2d');
+      // Subtle smoothing removes JPEG grain while keeping eyes, eyebrows, nose & lips clean
+      offCtx.filter = 'blur(0.45px)';
       offCtx.drawImage(img, sx, sy, sw, sh, 0, 0, cols, rows);
-      const data = offCtx.getImageData(0, 0, cols, rows).data;
+      offCtx.filter = 'none';
+      const raw = offCtx.getImageData(0, 0, cols, rows).data;
+
+      // Local feature contrast + flash highlight recovery
+      const proc = new Uint8ClampedArray(raw.length);
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i = (y * cols + x) * 4;
+          for (let c = 0; c < 3; c++) {
+            let val = raw[i + c];
+            if (x > 0 && x < cols - 1 && y > 0 && y < rows - 1) {
+              const center = val * 5;
+              const neighbors =
+                raw[((y - 1) * cols + x) * 4 + c] +
+                raw[((y + 1) * cols + x) * 4 + c] +
+                raw[(y * cols + (x - 1)) * 4 + c] +
+                raw[(y * cols + (x + 1)) * 4 + c];
+              val = val + (center - neighbors) * 0.34;
+            }
+            val = Math.max(0, Math.min(255, val));
+            // Tame bright flash glare so skin tones & shirt folds remain rich
+            val = Math.pow(val / 255, 1.18) * 238;
+            proc[i + c] = Math.min(248, Math.max(0, Math.round(val)));
+          }
+        }
+      }
+
+      const cx = w * 0.5;
+      const cy = h * 0.48;
 
       for (let y = 0; y < rows; y++) {
         for (let x = 0; x < cols; x++) {
           const i = (y * cols + x) * 4;
-          let r = data[i];
-          let g = data[i + 1];
-          let b = data[i + 2];
+          let r = proc[i];
+          let g = proc[i + 1];
+          let b = proc[i + 2];
 
-          r = Math.pow(r / 255, 1.18) * 238;
-          g = Math.pow(g / 255, 1.22) * 232;
-          b = Math.pow(b / 255, 1.25) * 228;
+          // Slight saturation boost so skin & shirt stand out crisply against dark background
+          const avg = (r + g + b) / 3;
+          r = Math.min(248, Math.max(0, Math.round(avg + (r - avg) * 1.16)));
+          g = Math.min(248, Math.max(0, Math.round(avg + (g - avg) * 1.16)));
+          b = Math.min(248, Math.max(0, Math.round(avg + (b - avg) * 1.16)));
 
           const brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-          const isBg = brightness < 0.08;
-          const isHair = !isBg && brightness < 0.22 && y < rows * 0.45;
+          const isBg = brightness < 0.085;
+          const isHair = !isBg && brightness < 0.24 && y < rows * 0.45;
+
+          // Subject uses dense glyphs (+*=10%#@W) so face has zero hollow gaps; dark features show via RGB color
           const charIdx = isBg
-            ? 1
-            : Math.min(CHARS.length - 1, Math.max(2, Math.floor(brightness * CHARS.length)));
+            ? 0
+            : Math.min(SUBJECT_CHARS.length - 1, Math.floor(brightness * SUBJECT_CHARS.length));
 
           const targetX = x * cellSize + cellSize / 2;
           const targetY = y * cellSize + cellSize / 2;
 
-          const angle = Math.random() * Math.PI * 2;
-          const dist = (Math.random() * 0.42 + 0.03) * Math.min(w, h);
+          // Center radial burst assembly
+          const dx = targetX - cx;
+          const dy = targetY - cy;
+          const angle = Math.atan2(dy, dx) + (Math.random() - 0.5) * 0.85;
+          const dist = Math.hypot(dx, dy) * (1.1 + Math.random() * 0.7) + 25;
 
-          const finalR = isBg ? 44 : Math.round(r);
-          const finalG = isBg ? 48 : Math.round(g);
-          const finalB = isBg ? 56 : Math.round(b);
+          const finalR = isBg ? 44 : r;
+          const finalG = isBg ? 48 : g;
+          const finalB = isBg ? 56 : b;
 
           particles.push({
             tx: targetX,
             ty: targetY,
-            sx: w / 2 + Math.cos(angle) * dist,
-            sy: h / 2 + Math.sin(angle) * dist,
-            char: isBg ? ':' : CHARS[charIdx],
+            sx: cx + Math.cos(angle) * dist,
+            sy: cy + Math.sin(angle) * dist,
+            char: isBg ? ':' : SUBJECT_CHARS[charIdx],
             baseIdx: charIdx,
             isBg,
             isHair,
@@ -322,22 +349,15 @@
         lens.strength += (0 - lens.strength) * 0.20;
       }
 
-      ctx.fillStyle = elapsed < 1.35 ? 'rgba(6, 7, 10, 0.45)' : '#06070a';
+      // 100% pure dark canvas — NO pasted raster photo underneath!
+      ctx.fillStyle = elapsed < 1.35 ? 'rgba(5, 6, 8, 0.45)' : '#050608';
       ctx.fillRect(0, 0, w, h);
-
-      const settle = Math.max(0, Math.min(1, (elapsed - 1.15) / 0.55));
-      const breatheY = elapsed > 1.5 ? Math.sin(elapsed * 1.5) * 0.65 : 0;
-
-      // Crisp HD photo underlay (no hard circular clip or white ring)
-      if (settle > 0) {
-        ctx.globalAlpha = 0.42 * settle;
-        ctx.drawImage(basePhotoCanvas, 0, 0, w, h);
-        ctx.globalAlpha = 1.0;
-      }
 
       while (ripples.length > 0 && now - ripples[0].born > 750) {
         ripples.shift();
       }
+
+      const breatheY = elapsed > 1.5 ? Math.sin(elapsed * 1.5) * 0.65 : 0;
 
       const normalFont = `bold ${baseFontSize}px "Courier New", monospace`;
       const midFont = `bold ${midFontSize}px "Courier New", monospace`;
@@ -348,7 +368,7 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      const hasLens = settle > 0.4 && lens.strength > 0.01;
+      const hasLens = lens.strength > 0.01;
       const twoSigmaSq = 2 * lens.sigma * lens.sigma;
       const maxEffectDistSq = (lens.sigma * 3.1) * (lens.sigma * 3.1);
 
@@ -370,15 +390,16 @@
             if (p.isHair) {
               x += Math.sin(elapsed * 2.2 + p.ty * 0.03 + p.phase) * 0.95;
             }
+            // Subtle autonomous code shimmer
             const shimmer = Math.sin(elapsed * 2.8 - p.phase);
             if (shimmer > 0.95) {
-              const alt = Math.min(CHARS.length - 1, Math.max(2, p.baseIdx + 1));
-              ch = CHARS[alt];
+              const alt = (p.baseIdx + 1) % SUBJECT_CHARS.length;
+              ch = SUBJECT_CHARS[alt];
               boost = 14;
             }
           }
 
-          // Seamless Gaussian liquid bulge under finger/cursor (zero visible border/edge!)
+          // Borderless Gaussian liquid zoom bulge under finger/cursor
           if (hasLens) {
             const dx = x - lens.x;
             const dy = y - lens.y;
@@ -392,16 +413,16 @@
 
               if (gauss > 0.45) {
                 desiredFont = maxFont;
-                boost = Math.max(boost, Math.round(gauss * 32));
-                if (!p.isBg) ch = CHARS[Math.min(CHARS.length - 1, p.baseIdx + 1)];
+                boost = Math.max(boost, Math.round(gauss * 30));
+                if (!p.isBg) ch = SUBJECT_CHARS[(p.baseIdx + 2) % SUBJECT_CHARS.length];
               } else if (gauss > 0.16) {
                 desiredFont = midFont;
-                boost = Math.max(boost, Math.round(gauss * 22));
+                boost = Math.max(boost, Math.round(gauss * 20));
               }
             }
           }
 
-          // Smooth trailing water-ripple wave on drag
+          // Smooth trailing water-ripple wake on drag
           for (let k = 0; k < ripples.length; k++) {
             const rp = ripples[k];
             const age = (now - rp.born) / 750;
@@ -420,7 +441,7 @@
                 const push = wave * fade * 5.0;
                 x += (dx / dist) * push;
                 y += (dy / dist) * push;
-                boost = Math.max(boost, Math.round(wave * fade * 26));
+                boost = Math.max(boost, Math.round(wave * fade * 24));
               }
             }
           }
