@@ -120,7 +120,17 @@
     const basePhotoCanvas = document.createElement('canvas');
     const basePhotoCtx = basePhotoCanvas.getContext('2d');
 
-    const pointer = { x: -9999, y: -9999, active: false, radius: 85 };
+    // Interactive Magnifying Lens state
+    const pointer = {
+      x: -9999,
+      y: -9999,
+      targetX: -9999,
+      targetY: -9999,
+      active: false,
+      strength: 0, // Smoothly animates 0 -> 1 on touch and 1 -> 0 on release
+      radius: 105,
+      zoomFactor: 1.42
+    };
 
     function showToast(msg) {
       toast.textContent = msg;
@@ -129,13 +139,20 @@
     }
 
     function updatePointer(clientX, clientY) {
-      pointer.x = clientX;
-      pointer.y = clientY;
+      if (!pointer.active) {
+        pointer.x = clientX;
+        pointer.y = clientY;
+      }
+      pointer.targetX = clientX;
+      pointer.targetY = clientY;
       pointer.active = true;
     }
 
-    window.addEventListener('mousemove', (e) => updatePointer(e.clientX, e.clientY));
+    window.addEventListener('mousemove', (e) => {
+      if (e.buttons > 0) updatePointer(e.clientX, e.clientY);
+    });
     window.addEventListener('mousedown', (e) => updatePointer(e.clientX, e.clientY));
+    window.addEventListener('mouseup', () => { pointer.active = false; });
     window.addEventListener('mouseleave', () => { pointer.active = false; });
 
     window.addEventListener('touchstart', (e) => {
@@ -235,8 +252,6 @@
             sy: h / 2 + Math.sin(angle) * dist,
             ox: 0,
             oy: 0,
-            vx: 0,
-            vy: 0,
             char: isBg ? '.' : CHARS[charIdx],
             baseIdx: charIdx,
             isBg,
@@ -257,6 +272,15 @@
       const w = canvas.width;
       const h = canvas.height;
 
+      // Smoothly interpolate lens position & zoom strength
+      if (pointer.active) {
+        pointer.x += (pointer.targetX - pointer.x) * 0.28;
+        pointer.y += (pointer.targetY - pointer.y) * 0.28;
+        pointer.strength += (1 - pointer.strength) * 0.22;
+      } else {
+        pointer.strength += (0 - pointer.strength) * 0.16;
+      }
+
       ctx.fillStyle = elapsed < 1.7 ? 'rgba(3, 4, 6, 0.6)' : '#030406';
       ctx.fillRect(0, 0, w, h);
 
@@ -270,10 +294,32 @@
       ctx.scale(autoScale, autoScale);
       ctx.translate(-w / 2, -h / 2);
 
+      // Base crisp photo layer
       if (settle > 0) {
         ctx.globalAlpha = 0.34 * settle;
         ctx.drawImage(basePhotoCanvas, 0, 0, w, h);
         ctx.globalAlpha = 1.0;
+      }
+
+      const px = pointer.x - autoPanX;
+      const py = pointer.y - autoPanY;
+      const activeLensR = pointer.radius * pointer.strength;
+
+      // Local magnified photo zoom inside the touch lens
+      if (settle > 0.5 && pointer.strength > 0.02) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(px, py, activeLensR, 0, Math.PI * 2);
+        ctx.clip();
+
+        const localZoom = 1 + (pointer.zoomFactor - 1) * pointer.strength;
+        ctx.translate(px, py);
+        ctx.scale(localZoom, localZoom);
+        ctx.translate(-px, -py);
+
+        ctx.globalAlpha = 0.48 * settle * pointer.strength;
+        ctx.drawImage(basePhotoCanvas, 0, 0, w, h);
+        ctx.restore();
       }
 
       const scanY = ((elapsed * 165) % (h + 180)) - 90;
@@ -283,12 +329,12 @@
       const autoPulseX = w * 0.5;
       const autoPulseY = h * 0.44;
 
-      ctx.font = `bold ${baseFontSize}px "Courier New", monospace`;
+      const normalFont = `bold ${baseFontSize}px "Courier New", monospace`;
+      const zoomedFont = `bold ${Math.round(baseFontSize * 1.45)}px "Courier New", monospace`;
+      ctx.font = normalFont;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      const px = pointer.x - autoPanX;
-      const py = pointer.y - autoPanY;
       const rSq = pointer.radius * pointer.radius;
 
       for (let i = 0; i < particles.length; i++) {
@@ -300,8 +346,12 @@
         let baseY = p.sy + (p.ty - p.sy) * ease;
         let ch = p.char;
         let highlight = false;
+        let targetOx = 0;
+        let targetOy = 0;
+        let isMagnified = false;
 
         if (t >= 1) {
+          // Autonomous scanner wave
           if (Math.abs(baseY - scanY) < 28) {
             highlight = true;
             if (!p.isBg) {
@@ -309,10 +359,12 @@
             }
           }
 
+          // Micro-shimmer
           if (!p.isBg && Math.sin(elapsed * 4.5 + p.ty * 0.05 + p.phase) > 0.94) {
             ch = CHARS[Math.min(CHARS.length - 1, Math.max(2, p.baseIdx + (Math.random() > 0.5 ? 2 : -2)))];
           }
 
+          // Autonomous pulse
           if (autoPulseActive && !p.isBg) {
             const adx = baseX - autoPulseX;
             const ady = baseY - autoPulseY;
@@ -320,38 +372,57 @@
             const ringDiff = Math.abs(adist - autoPulseRadius);
             if (ringDiff < 20 && adist > 1) {
               const rf = 1 - ringDiff / 20;
-              p.vx += (adx / adist) * rf * 0.70;
-              p.vy += (ady / adist) * rf * 0.70;
+              targetOx += (adx / adist) * rf * 4.5;
+              targetOy += (ady / adist) * rf * 4.5;
               highlight = true;
             }
           }
 
-          if (pointer.active) {
-            const dx = (baseX + p.ox) - px;
-            const dy = (baseY + p.oy) - py;
+          // Smooth spherical magnifying zoom bulge on touch/drag
+          if (pointer.strength > 0.01) {
+            const dx = baseX - px;
+            const dy = baseY - py;
             const distSq = dx * dx + dy * dy;
 
-            if (distSq < rSq && distSq > 1) {
+            if (distSq < rSq && distSq > 0.01) {
               const dist = Math.sqrt(distSq);
-              const force = 1 - dist / pointer.radius;
-              const ripple = Math.sin(force * Math.PI);
-              p.vx += (dx / dist) * ripple * 2.2;
-              p.vy += (dy / dist) * ripple * 2.2;
-              highlight = true;
-              if (!p.isBg) {
-                ch = CHARS[Math.min(CHARS.length - 1, p.baseIdx + 2)];
+              const norm = dist / pointer.radius; // 0 at center, 1 at edge
+              // Smooth bell-curve magnification displacement
+              const lensBulge = Math.cos(norm * (Math.PI * 0.5)) * (pointer.zoomFactor - 1) * pointer.strength;
+              targetOx += dx * lensBulge;
+              targetOy += dy * lensBulge;
+
+              if (norm < 0.72 && pointer.strength > 0.35) {
+                isMagnified = true;
+              }
+              if (norm > 0.86 && norm < 0.98) {
+                highlight = true;
               }
             }
           }
         }
 
-        p.vx = Math.max(-12, Math.min(12, (p.vx - p.ox * 0.18) * 0.76));
-        p.vy = Math.max(-12, Math.min(12, (p.vy - p.oy * 0.18) * 0.76));
-        p.ox += p.vx;
-        p.oy += p.vy;
+        // Smooth spring return to exact original position (0, 0) when finger moves away or lifts
+        p.ox += (targetOx - p.ox) * 0.24;
+        p.oy += (targetOy - p.oy) * 0.24;
 
+        if (isMagnified) {
+          ctx.font = zoomedFont;
+        }
         ctx.fillStyle = highlight ? '#b3efff' : p.colorStr;
         ctx.fillText(ch, baseX + p.ox, baseY + p.oy);
+        if (isMagnified) {
+          ctx.font = normalFont;
+        }
+      }
+
+      // Subtle glowing magnifying lens ring while touching/dragging
+      if (pointer.strength > 0.03) {
+        ctx.beginPath();
+        ctx.arc(px, py, activeLensR, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(155, 231, 255, ${(0.28 * pointer.strength).toFixed(2)})`;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
       }
 
       ctx.restore();
@@ -379,7 +450,6 @@
         return;
       }
 
-      // Replay animation from start for a clean intro
       if (currentImg.complete && currentImg.naturalWidth > 0) {
         buildParticles(currentImg, canvas.width, canvas.height);
       }
@@ -424,7 +494,7 @@
       recTimerId = setInterval(() => {
         recSeconds++;
         recordBtn.textContent = `⏹ Stop (${recSeconds}s)`;
-        if (recSeconds >= 15) stopRecording(); // Auto-stop at 15s for Reels
+        if (recSeconds >= 15) stopRecording();
       }, 1000);
     }
 
