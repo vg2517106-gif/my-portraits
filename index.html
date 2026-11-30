@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Ultra-HD Living ASCII Portrait</title>
+  <title>Living ASCII Portrait - Smooth</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -58,24 +58,24 @@
 
   <script>
     const canvas = document.getElementById('canvas');
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     const replayBtn = document.getElementById('replayBtn');
     const uploadInput = document.getElementById('uploadInput');
     const zoomInBtn = document.getElementById('zoomInBtn');
     const zoomOutBtn = document.getElementById('zoomOutBtn');
 
-    // Dense custom character scale for high-fidelity face mapping
     const CHARS = " .:-=+*#%@01";
     let particles = [];
     let animId = null;
     let startTime = 0;
     let currentImg = new Image();
     let zoomLevel = 1.38;
+    let baseFontSize = 6;
 
     const basePhotoCanvas = document.createElement('canvas');
     const basePhotoCtx = basePhotoCanvas.getContext('2d');
 
-    const pointer = { x: -9999, y: -9999, active: false, radius: 85 };
+    const pointer = { x: -9999, y: -9999, active: false, radius: 75 };
 
     function updatePointer(clientX, clientY) {
       pointer.x = clientX;
@@ -96,14 +96,14 @@
     }, { passive: true });
 
     window.addEventListener('touchend', () => { pointer.active = false; });
+    window.addEventListener('touchcancel', () => { pointer.active = false; });
 
     function resize() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // DPR 1 keeps 60fps smooth performance on tablet & mobile GPUs
       const w = window.innerWidth;
       const h = window.innerHeight;
-      canvas.width = w * dpr;
-      canvas.height = h * dpr;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      canvas.width = w;
+      canvas.height = h;
 
       basePhotoCanvas.width = w;
       basePhotoCanvas.height = h;
@@ -117,10 +117,11 @@
     function buildParticles(img, w, h) {
       particles = [];
 
-      // High Density Fine-Grid Cell Size (~185 columns) for crisp facial details
-      const cellSize = Math.max(2.1, Math.min(w, h) / 185);
+      // Optimized grid (~105 columns) = ~18,000 particles -> zero lag on touch drag
+      const cellSize = Math.max(4.8, Math.min(w, h) / 105);
       const cols = Math.floor(w / cellSize);
       const rows = Math.floor(h / cellSize);
+      baseFontSize = Math.round(cellSize * 1.25);
 
       const imgRatio = img.naturalWidth / img.naturalHeight;
       const screenRatio = cols / rows;
@@ -141,11 +142,10 @@
       const sx = Math.max(0, Math.min(img.naturalWidth - sw, centerX - sw / 2));
       const sy = Math.max(0, Math.min(img.naturalHeight - sh, centerY - sh / 2));
 
-      // Layer 1: Base image layer for sharpening
+      // Crisp HD face underlay
       basePhotoCtx.clearRect(0, 0, w, h);
       basePhotoCtx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
 
-      // Extract image data for ASCII particle conversion
       const off = document.createElement('canvas');
       off.width = cols;
       off.height = rows;
@@ -160,10 +160,9 @@
           let g = data[i + 1];
           let b = data[i + 2];
 
-          // Balanced contrast - reduces flash highlights while intensifying darker features
-          r = Math.pow(r / 255, 1.35) * 235;
-          g = Math.pow(g / 255, 1.40) * 228;
-          b = Math.pow(b / 255, 1.42) * 225;
+          r = Math.round(Math.pow(r / 255, 1.32) * 230);
+          g = Math.round(Math.pow(g / 255, 1.36) * 224);
+          b = Math.round(Math.pow(b / 255, 1.38) * 220);
 
           const brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
           const isBg = brightness < 0.08;
@@ -175,7 +174,11 @@
           const targetY = y * cellSize + cellSize / 2;
 
           const angle = Math.random() * Math.PI * 2;
-          const dist = (Math.random() * 0.55 + 0.15) * Math.max(w, h);
+          const dist = (Math.random() * 0.5 + 0.15) * Math.max(w, h);
+
+          const finalR = isBg ? 42 : r;
+          const finalG = isBg ? 48 : g;
+          const finalB = isBg ? 56 : b;
 
           particles.push({
             tx: targetX,
@@ -189,12 +192,9 @@
             char: isBg ? '.' : CHARS[charIdx],
             baseIdx: charIdx,
             isBg,
-            r: isBg ? 42 : Math.round(r),
-            g: isBg ? 48 : Math.round(g),
-            b: isBg ? 56 : Math.round(b),
-            delay: isBg ? Math.random() * 0.2 : Math.random() * 0.45,
-            phase: Math.random() * Math.PI * 2,
-            size: Math.max(3.2, cellSize * 1.55)
+            colorStr: `rgb(${finalR},${finalG},${finalB})`,
+            delay: isBg ? Math.random() * 0.15 : Math.random() * 0.4,
+            phase: Math.random() * Math.PI * 2
           });
         }
       }
@@ -206,14 +206,13 @@
 
     function animate(now) {
       const elapsed = (now - startTime) / 1000;
-      const w = window.innerWidth;
-      const h = window.innerHeight;
+      const w = canvas.width;
+      const h = canvas.height;
 
-      ctx.fillStyle = elapsed < 1.8 ? 'rgba(3, 4, 6, 0.55)' : '#030406';
+      ctx.fillStyle = elapsed < 1.7 ? 'rgba(3, 4, 6, 0.6)' : '#030406';
       ctx.fillRect(0, 0, w, h);
 
-      // Subtle breathing and head-sway
-      const settle = Math.max(0, Math.min(1, (elapsed - 1.5) / 0.8));
+      const settle = Math.max(0, Math.min(1, (elapsed - 1.4) / 0.7));
       const autoScale = 1 + settle * (0.015 * Math.sin(elapsed * 1.4));
       const autoPanX = settle * (3.5 * Math.sin(elapsed * 0.95));
       const autoPanY = settle * (2.5 * Math.cos(elapsed * 1.25));
@@ -223,98 +222,94 @@
       ctx.scale(autoScale, autoScale);
       ctx.translate(-w / 2, -h / 2);
 
-      // Fine visual overlays below the text layer for depth & face alignment
+      // Sharp face underlay
       if (settle > 0) {
-        ctx.globalAlpha = 0.32 * settle;
+        ctx.globalAlpha = 0.36 * settle;
         ctx.drawImage(basePhotoCanvas, 0, 0, w, h);
         ctx.globalAlpha = 1.0;
       }
 
       const scanY = ((elapsed * 165) % (h + 180)) - 90;
-
       const autoCycle = elapsed % 4.2;
       const autoPulseActive = elapsed > 2.2 && autoCycle < 1.1;
       const autoPulseRadius = (autoCycle / 1.1) * Math.min(w, h) * 0.55;
       const autoPulseX = w * 0.5;
       const autoPulseY = h * 0.44;
 
+      // Set font ONCE per frame instead of 20,000 times -> huge speed boost
+      ctx.font = `bold ${baseFontSize}px "Courier New", monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
+      const px = pointer.x - autoPanX;
+      const py = pointer.y - autoPanY;
+      const rSq = pointer.radius * pointer.radius;
+
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
-        const t = Math.max(0, Math.min(1, (elapsed - p.delay) / 1.45));
+        const t = Math.max(0, Math.min(1, (elapsed - p.delay) / 1.35));
         const ease = 1 - Math.pow(1 - t, 3);
 
         let baseX = p.sx + (p.tx - p.sx) * ease;
         let baseY = p.sy + (p.ty - p.sy) * ease;
         let ch = p.char;
-        let scale = 1;
-        let r = p.r, g = p.g, b = p.b;
+        let highlight = false;
 
         if (t >= 1) {
-          const distScan = Math.abs(baseY - scanY);
-          if (distScan < 38) {
-            const scanFactor = 1 - distScan / 38;
-            scale += scanFactor * 0.35;
-            r = Math.min(255, Math.round(r + scanFactor * 75));
-            g = Math.min(255, Math.round(g + scanFactor * 95));
-            b = Math.min(255, Math.round(b + scanFactor * 110));
+          // Scanner wave
+          if (Math.abs(baseY - scanY) < 32) {
+            highlight = true;
             if (!p.isBg) {
               ch = CHARS[(p.baseIdx + Math.floor(elapsed * 14)) % CHARS.length];
             }
           }
 
-          if (!p.isBg && Math.sin(elapsed * 4.5 + p.ty * 0.05 + p.phase) > 0.92) {
+          // Subtle living shimmer
+          if (!p.isBg && Math.sin(elapsed * 4.5 + p.ty * 0.05 + p.phase) > 0.93) {
             ch = CHARS[Math.min(CHARS.length - 1, Math.max(2, p.baseIdx + (Math.random() > 0.5 ? 2 : -2)))];
           }
 
+          // Autonomous pulse
           if (autoPulseActive && !p.isBg) {
             const adx = baseX - autoPulseX;
             const ady = baseY - autoPulseY;
             const adist = Math.hypot(adx, ady);
             const ringDiff = Math.abs(adist - autoPulseRadius);
-            if (ringDiff < 26 && adist > 1) {
-              const rf = 1 - ringDiff / 26;
-              p.vx += (adx / adist) * rf * 0.9;
-              p.vy += (ady / adist) * rf * 0.9;
-              scale += rf * 0.3;
-              r = Math.min(255, Math.round(r + rf * 50));
-              g = Math.min(255, Math.round(g + rf * 65));
-              b = Math.min(255, Math.round(b + rf * 80));
+            if (ringDiff < 24 && adist > 1) {
+              const rf = 1 - ringDiff / 24;
+              p.vx += (adx / adist) * rf * 0.75;
+              p.vy += (ady / adist) * rf * 0.75;
+              highlight = true;
             }
           }
 
+          // Smooth, lag-free finger/mouse drag ripple (no whiteout blob)
           if (pointer.active) {
-            const dx = (baseX + p.ox) - (pointer.x - autoPanX);
-            const dy = (baseY + p.oy) - (pointer.y - autoPanY);
-            const dist = Math.hypot(dx, dy);
+            const dx = (baseX + p.ox) - px;
+            const dy = (baseY + p.oy) - py;
+            const distSq = dx * dx + dy * dy;
 
-            if (dist < pointer.radius && dist > 0.1) {
+            if (distSq < rSq && distSq > 1) {
+              const dist = Math.sqrt(distSq);
               const force = 1 - dist / pointer.radius;
               const ripple = Math.sin(force * Math.PI);
-              p.vx += (dx / dist) * ripple * 3.0;
-              p.vy += (dy / dist) * ripple * 3.0;
-              scale += ripple * 0.45;
-              r = Math.min(255, Math.round(r + ripple * 70));
-              g = Math.min(255, Math.round(g + ripple * 85));
-              b = Math.min(255, Math.round(b + ripple * 95));
+              p.vx += (dx / dist) * ripple * 2.2;
+              p.vy += (dy / dist) * ripple * 2.2;
+              highlight = true;
               if (!p.isBg) {
-                ch = CHARS[Math.min(CHARS.length - 1, p.baseIdx + 3)];
+                ch = CHARS[Math.min(CHARS.length - 1, p.baseIdx + 2)];
               }
             }
           }
         }
 
-        p.vx += -p.ox * 0.15;
-        p.vy += -p.oy * 0.15;
-        p.vx *= 0.78;
-        p.vy *= 0.78;
+        // Clamp velocity so characters never pile up or freeze
+        p.vx = Math.max(-12, Math.min(12, (p.vx - p.ox * 0.18) * 0.76));
+        p.vy = Math.max(-12, Math.min(12, (p.vy - p.oy * 0.18) * 0.76));
         p.ox += p.vx;
         p.oy += p.vy;
 
-        ctx.font = `bold ${(p.size * scale).toFixed(1)}px "Courier New", monospace`;
-        ctx.fillStyle = `rgb(${r},${g},${b})`;
+        ctx.fillStyle = highlight ? '#9be7ff' : p.colorStr;
         ctx.fillText(ch, baseX + p.ox, baseY + p.oy);
       }
 
@@ -338,7 +333,7 @@
 
     replayBtn.addEventListener('click', () => {
       if (currentImg.complete && currentImg.naturalWidth > 0) {
-        buildParticles(currentImg, window.innerWidth, window.innerHeight);
+        buildParticles(currentImg, canvas.width, canvas.height);
       }
     });
 
