@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>HD Living ASCII Portrait</title>
+  <title>Living ASCII Portrait</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      background: #030406;
+      background: #050608;
       overflow: hidden;
       display: flex;
       justify-content: center;
@@ -28,15 +28,15 @@
       right: 14px;
       display: flex;
       gap: 6px;
-      opacity: 0.35;
+      opacity: 0.3;
       transition: opacity 0.3s;
       z-index: 10;
     }
     .controls:hover, .controls:active { opacity: 1; }
     button, label {
-      background: rgba(18, 20, 26, 0.8);
+      background: rgba(15, 17, 22, 0.85);
       color: #fff;
-      border: 1px solid rgba(255, 255, 255, 0.25);
+      border: 1px solid rgba(255, 255, 255, 0.22);
       padding: 7px 10px;
       border-radius: 8px;
       font-size: 12px;
@@ -64,15 +64,15 @@
     const zoomInBtn = document.getElementById('zoomInBtn');
     const zoomOutBtn = document.getElementById('zoomOutBtn');
 
-    // Dense gradient characters for ultra-clear facial shading
-    const CHARS = " .'`^\",:;Il!i><~+_-?][}{1)(|/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
+    // Exact clean symbol ramp matching the reference video
+    const CHARS = " .:-=+*#%@";
     let particles = [];
     let animId = null;
     let startTime = 0;
     let currentImg = new Image();
-    let zoomLevel = 1.65; // Default portrait close-up so face is large & sharp
+    let zoomLevel = 1.45;
 
-    const pointer = { x: -9999, y: -9999, active: false, radius: 75 };
+    const pointer = { x: -9999, y: -9999, active: false, radius: 70 };
 
     function updatePointer(clientX, clientY) {
       pointer.x = clientX;
@@ -95,7 +95,7 @@
     window.addEventListener('touchend', () => { pointer.active = false; });
 
     function resize() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = window.innerWidth;
       const h = window.innerHeight;
       canvas.width = w * dpr;
@@ -108,31 +108,11 @@
     }
     window.addEventListener('resize', resize);
 
-    // Unsharp mask filter to make eyes, nose, lips & hair crisp
-    function sharpenPixels(data, cols, rows) {
-      const copy = new Uint8ClampedArray(data);
-      const amount = 0.75;
-      for (let y = 1; y < rows - 1; y++) {
-        for (let x = 1; x < cols - 1; x++) {
-          const idx = (y * cols + x) * 4;
-          for (let c = 0; c < 3; c++) {
-            const center = copy[idx + c] * 5;
-            const neighbors =
-              copy[((y - 1) * cols + x) * 4 + c] +
-              copy[((y + 1) * cols + x) * 4 + c] +
-              copy[(y * cols + (x - 1)) * 4 + c] +
-              copy[(y * cols + (x + 1)) * 4 + c];
-            const sharp = copy[idx + c] + (center - neighbors) * amount * 0.25;
-            data[idx + c] = Math.min(255, Math.max(0, sharp));
-          }
-        }
-      }
-    }
-
     function buildParticles(img, w, h) {
       particles = [];
-      // Ultra-fine grid (~200 columns) so facial details are crystal clear
-      const cellSize = Math.max(2.1, Math.min(w, h) / 200);
+
+      // Crisp matrix grid (~145 columns on mobile/tablet)
+      const cellSize = Math.max(3.0, Math.min(w, h) / 145);
       const cols = Math.floor(w / cellSize);
       const rows = Math.floor(h / cellSize);
 
@@ -141,7 +121,6 @@
       off.height = rows;
       const offCtx = off.getContext('2d');
 
-      // Portrait framing centered around face/chest area
       const imgRatio = img.naturalWidth / img.naturalHeight;
       const screenRatio = cols / rows;
 
@@ -156,17 +135,13 @@
 
       const sw = baseW / zoomLevel;
       const sh = baseH / zoomLevel;
-      // Focus center slightly below middle (where face sits in portrait shots)
       const centerX = img.naturalWidth * 0.50;
-      const centerY = img.naturalHeight * 0.56;
+      const centerY = img.naturalHeight * 0.57;
       const sx = Math.max(0, Math.min(img.naturalWidth - sw, centerX - sw / 2));
       const sy = Math.max(0, Math.min(img.naturalHeight - sh, centerY - sh / 2));
 
       offCtx.drawImage(img, sx, sy, sw, sh, 0, 0, cols, rows);
-      const imgData = offCtx.getImageData(0, 0, cols, rows);
-      const data = imgData.data;
-
-      sharpenPixels(data, cols, rows);
+      const data = offCtx.getImageData(0, 0, cols, rows).data;
 
       for (let y = 0; y < rows; y++) {
         for (let x = 0; x < cols; x++) {
@@ -175,20 +150,30 @@
           let g = data[i + 1];
           let b = data[i + 2];
 
-          // Balanced contrast & brightness for clear skin tones & eyes
-          r = Math.min(255, Math.max(0, ((r - 120) * 1.18 + 125) * 1.08));
-          g = Math.min(255, Math.max(0, ((g - 120) * 1.18 + 125) * 1.08));
-          b = Math.min(255, Math.max(0, ((b - 120) * 1.18 + 125) * 1.08));
+          // Flash highlight recovery: compress bright skin glare & enrich midtones
+          r = Math.pow(r / 255, 1.28) * 235;
+          g = Math.pow(g / 255, 1.32) * 230;
+          b = Math.pow(b / 255, 1.35) * 228;
+
+          // Subtle natural saturation boost so skin & shirt keep rich color
+          const avg = (r + g + b) / 3;
+          r = Math.min(255, Math.max(0, avg + (r - avg) * 1.18));
+          g = Math.min(255, Math.max(0, avg + (g - avg) * 1.18));
+          b = Math.min(255, Math.max(0, avg + (b - avg) * 1.18));
 
           const brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-          if (brightness < 0.03) continue;
 
-          const charIdx = Math.min(CHARS.length - 1, Math.floor(brightness * CHARS.length));
+          // Keep faint background grid dots just like the reference video
+          const isBg = brightness < 0.06;
+          const charIdx = isBg
+            ? 1 // subtle '.' or ':' in dark background
+            : Math.min(CHARS.length - 1, Math.max(1, Math.floor(brightness * CHARS.length)));
+
           const targetX = x * cellSize + cellSize / 2;
           const targetY = y * cellSize + cellSize / 2;
 
           const angle = Math.random() * Math.PI * 2;
-          const dist = (Math.random() * 0.5 + 0.15) * Math.max(w, h);
+          const dist = (Math.random() * 0.55 + 0.15) * Math.max(w, h);
 
           particles.push({
             tx: targetX,
@@ -199,14 +184,15 @@
             oy: 0,
             vx: 0,
             vy: 0,
-            char: CHARS[charIdx],
+            char: isBg ? '.' : CHARS[charIdx],
             baseIdx: charIdx,
-            r: Math.round(r),
-            g: Math.round(g),
-            b: Math.round(b),
-            delay: Math.random() * 0.4,
+            isBg,
+            r: isBg ? 38 : Math.round(r),
+            g: isBg ? 42 : Math.round(g),
+            b: isBg ? 48 : Math.round(b),
+            delay: isBg ? Math.random() * 0.2 : Math.random() * 0.45,
             phase: Math.random() * Math.PI * 2,
-            size: Math.max(3.6, cellSize * 1.55)
+            size: Math.max(4.2, cellSize * 1.18)
           });
         }
       }
@@ -221,7 +207,7 @@
       const w = window.innerWidth;
       const h = window.innerHeight;
 
-      ctx.fillStyle = elapsed < 2.0 ? 'rgba(3, 4, 6, 0.6)' : '#030406';
+      ctx.fillStyle = elapsed < 1.9 ? 'rgba(5, 6, 8, 0.55)' : '#050608';
       ctx.fillRect(0, 0, w, h);
 
       ctx.textAlign = 'center';
@@ -229,36 +215,39 @@
 
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
-        const t = Math.max(0, Math.min(1, (elapsed - p.delay) / 1.5));
+        const t = Math.max(0, Math.min(1, (elapsed - p.delay) / 1.45));
         const ease = 1 - Math.pow(1 - t, 3);
 
         let baseX = p.sx + (p.tx - p.sx) * ease;
         let baseY = p.sy + (p.ty - p.sy) * ease;
         let ch = p.char;
-        let sizeBoost = 1;
-        let brightBoost = 0;
+        let scale = 1;
 
         if (t >= 1) {
-          baseX += Math.sin(elapsed * 1.8 + p.ty * 0.015) * 0.45;
-          const wave = Math.sin(elapsed * 3.5 + p.ty * 0.04 + p.phase);
-          if (wave > 0.95) {
-            const altIdx = Math.min(CHARS.length - 1, Math.max(2, p.baseIdx + (Math.random() > 0.5 ? 2 : -2)));
-            ch = CHARS[altIdx];
+          if (!p.isBg) {
+            baseX += Math.sin(elapsed * 1.6 + p.ty * 0.015) * 0.4;
+            const wave = Math.sin(elapsed * 3.2 + p.ty * 0.04 + p.phase);
+            if (wave > 0.96) {
+              const altIdx = Math.min(CHARS.length - 1, Math.max(1, p.baseIdx + (Math.random() > 0.5 ? 1 : -1)));
+              ch = CHARS[altIdx];
+            }
           }
 
+          // Smooth circular ripple & push when mouse/finger drags
           if (pointer.active) {
             const dx = (baseX + p.ox) - pointer.x;
             const dy = (baseY + p.oy) - pointer.y;
             const dist = Math.hypot(dx, dy);
 
             if (dist < pointer.radius && dist > 0.1) {
-              const force = (1 - dist / pointer.radius);
+              const force = 1 - dist / pointer.radius;
               const ripple = Math.sin(force * Math.PI);
-              p.vx += (dx / dist) * ripple * 2.8;
-              p.vy += (dy / dist) * ripple * 2.8;
-              sizeBoost = 1 + ripple * 0.45;
-              brightBoost = Math.round(ripple * 55);
-              ch = CHARS[Math.min(CHARS.length - 1, p.baseIdx + 5)];
+              p.vx += (dx / dist) * ripple * 2.6;
+              p.vy += (dy / dist) * ripple * 2.6;
+              scale = 1 + ripple * 0.35;
+              if (!p.isBg) {
+                ch = CHARS[Math.min(CHARS.length - 1, p.baseIdx + 2)];
+              }
             }
           }
         }
@@ -273,21 +262,9 @@
         const finalX = baseX + p.ox;
         const finalY = baseY + p.oy;
 
-        ctx.font = `bold ${(p.size * sizeBoost).toFixed(1)}px "Courier New", monospace`;
-        if (brightBoost > 0) {
-          ctx.fillStyle = `rgb(${Math.min(255, p.r + brightBoost)},${Math.min(255, p.g + brightBoost)},${Math.min(255, p.b + brightBoost)})`;
-        } else {
-          ctx.fillStyle = `rgb(${p.r},${p.g},${p.b})`;
-        }
+        ctx.font = `bold ${(p.size * scale).toFixed(1)}px "Courier New", monospace`;
+        ctx.fillStyle = `rgb(${p.r},${p.g},${p.b})`;
         ctx.fillText(ch, finalX, finalY);
-      }
-
-      if (pointer.active) {
-        ctx.beginPath();
-        ctx.arc(pointer.x, pointer.y, pointer.radius * 0.55, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
       }
 
       animId = requestAnimationFrame(animate);
@@ -298,12 +275,12 @@
     currentImg.src = 'photo.jpg';
 
     zoomInBtn.addEventListener('click', () => {
-      zoomLevel = Math.min(3.0, zoomLevel + 0.25);
+      zoomLevel = Math.min(2.8, zoomLevel + 0.2);
       resize();
     });
 
     zoomOutBtn.addEventListener('click', () => {
-      zoomLevel = Math.max(1.0, zoomLevel - 0.25);
+      zoomLevel = Math.max(1.0, zoomLevel - 0.2);
       resize();
     });
 
