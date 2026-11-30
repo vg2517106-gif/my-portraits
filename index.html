@@ -7,7 +7,7 @@
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      background: #08090c;
+      background: #06070a;
       overflow: hidden;
       display: flex;
       justify-content: center;
@@ -33,6 +33,10 @@
       gap: 6px;
       width: 94vw;
       z-index: 10;
+      transition: opacity 0.25s;
+    }
+    .controls.rec-hide {
+      opacity: 0.15;
     }
     button, label {
       background: rgba(15, 18, 24, 0.85);
@@ -50,7 +54,7 @@
       transform: scale(0.96);
     }
     #recordBtn.recording {
-      background: rgba(210, 35, 45, 0.9);
+      background: rgba(210, 35, 45, 0.92);
       border-color: #ff6b6b;
       animation: pulseRec 1s infinite;
     }
@@ -83,7 +87,7 @@
   <canvas id="canvas"></canvas>
   <div id="toast">Video saved to Downloads!</div>
 
-  <div class="controls">
+  <div class="controls" id="controlsBar">
     <button id="zoomOutBtn">−</button>
     <button id="zoomInBtn">+</button>
     <button id="replayBtn">↻ Replay</button>
@@ -95,6 +99,7 @@
   <script>
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d', { alpha: false });
+    const controlsBar = document.getElementById('controlsBar');
     const replayBtn = document.getElementById('replayBtn');
     const uploadInput = document.getElementById('uploadInput');
     const zoomInBtn = document.getElementById('zoomInBtn');
@@ -102,16 +107,24 @@
     const recordBtn = document.getElementById('recordBtn');
     const toast = document.getElementById('toast');
 
-    // Exact tight ASCII symbol ramp matching video_2
-    const CHARS = " .:-=+*#%@";
+    const CHARS = " .:-=+*#%@01";
     let particles = [];
+    let ripples = [];
     let animId = null;
     let startTime = 0;
     let currentImg = new Image();
-    let zoomLevel = 1.48;
+    let zoomLevel = 1.40;
     let baseFontSize = 6;
+    let zoomFontSize = 8;
+    let lastDropTime = 0;
+    let lastDropX = -9999;
+    let lastDropY = -9999;
 
-    // Small, subtle local refraction lens matching video_2 (0:11 - 0:12) — NO whiteout blob
+    // Crisp HD photo underlay so facial features & shirt match 100%
+    const basePhotoCanvas = document.createElement('canvas');
+    const basePhotoCtx = basePhotoCanvas.getContext('2d');
+
+    // Smooth magnifying lens + ripple state (zero whiteout blob)
     const lens = {
       x: -9999,
       y: -9999,
@@ -119,7 +132,7 @@
       targetY: -9999,
       active: false,
       strength: 0,
-      radius: 44
+      radius: 90
     };
 
     // Video recording state
@@ -147,26 +160,39 @@
       setTimeout(() => toast.classList.remove('show'), 3000);
     }
 
-    function setPointer(x, y) {
-      if (!lens.active) {
+    function handlePointer(x, y, isStart) {
+      if (isStart || !lens.active) {
         lens.x = x;
         lens.y = y;
       }
       lens.targetX = x;
       lens.targetY = y;
       lens.active = true;
+
+      const now = performance.now();
+      const dist = Math.hypot(x - lastDropX, y - lastDropY);
+      if (isStart || now - lastDropTime > 30 || dist > 12) {
+        ripples.push({ x, y, born: now });
+        if (ripples.length > 16) ripples.shift();
+        lastDropTime = now;
+        lastDropX = x;
+        lastDropY = y;
+      }
     }
 
-    window.addEventListener('mousemove', (e) => setPointer(e.clientX, e.clientY));
-    window.addEventListener('mousedown', (e) => setPointer(e.clientX, e.clientY));
+    window.addEventListener('mousemove', (e) => {
+      if (e.buttons > 0) handlePointer(e.clientX, e.clientY, false);
+    });
+    window.addEventListener('mousedown', (e) => handlePointer(e.clientX, e.clientY, true));
+    window.addEventListener('mouseup', () => { lens.active = false; });
     window.addEventListener('mouseleave', () => { lens.active = false; });
 
     window.addEventListener('touchstart', (e) => {
-      if (e.touches.length > 0) setPointer(e.touches[0].clientX, e.touches[0].clientY);
+      if (e.touches.length > 0) handlePointer(e.touches[0].clientX, e.touches[0].clientY, true);
     }, { passive: true });
 
     window.addEventListener('touchmove', (e) => {
-      if (e.touches.length > 0) setPointer(e.touches[0].clientX, e.touches[0].clientY);
+      if (e.touches.length > 0) handlePointer(e.touches[0].clientX, e.touches[0].clientY, false);
     }, { passive: true });
 
     window.addEventListener('touchend', () => { lens.active = false; });
@@ -178,6 +204,10 @@
       canvas.width = w;
       canvas.height = h;
 
+      basePhotoCanvas.width = w;
+      basePhotoCanvas.height = h;
+      lens.radius = Math.max(76, Math.round(Math.min(w, h) * 0.14));
+
       if (currentImg.complete && currentImg.naturalWidth > 0) {
         buildParticles(currentImg, w, h);
       }
@@ -186,12 +216,14 @@
 
     function buildParticles(img, w, h) {
       particles = [];
+      ripples = [];
 
-      // Tight, high-density ASCII grid (~148 columns) just like video_2
-      const cellSize = Math.max(3.2, Math.min(w, h) / 148);
+      // Balanced ~130-column grid: crisp ASCII + 60fps smooth on phone & tablet
+      const cellSize = Math.max(3.5, Math.min(w, h) / 130);
       const cols = Math.floor(w / cellSize);
       const rows = Math.floor(h / cellSize);
-      baseFontSize = Math.max(5, Math.round(cellSize * 1.26));
+      baseFontSize = Math.max(5, Math.round(cellSize * 1.22));
+      zoomFontSize = Math.round(baseFontSize * 1.36);
 
       const imgRatio = img.naturalWidth / img.naturalHeight;
       const screenRatio = cols / rows;
@@ -208,54 +240,37 @@
       const sw = baseW / zoomLevel;
       const sh = baseH / zoomLevel;
       const centerX = img.naturalWidth * 0.50;
-      const centerY = img.naturalHeight * 0.54;
+      const centerY = img.naturalHeight * 0.55;
       const sx = Math.max(0, Math.min(img.naturalWidth - sw, centerX - sw / 2));
       const sy = Math.max(0, Math.min(img.naturalHeight - sh, centerY - sh / 2));
+
+      // Crisp HD underlay with natural contrast (prevents flash whiteout)
+      basePhotoCtx.clearRect(0, 0, w, h);
+      basePhotoCtx.filter = 'contrast(1.10) brightness(0.98) saturate(1.12)';
+      basePhotoCtx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+      basePhotoCtx.filter = 'none';
 
       const off = document.createElement('canvas');
       off.width = cols;
       off.height = rows;
       const offCtx = off.getContext('2d');
       offCtx.drawImage(img, sx, sy, sw, sh, 0, 0, cols, rows);
-      const raw = offCtx.getImageData(0, 0, cols, rows).data;
-
-      // Edge-sharpened + flash-balanced pixels so pure ASCII shows crisp facial & shirt details
-      const proc = new Uint8ClampedArray(raw.length);
-      for (let y = 0; y < rows; y++) {
-        for (let x = 0; x < cols; x++) {
-          const i = (y * cols + x) * 4;
-          for (let c = 0; c < 3; c++) {
-            let val = raw[i + c];
-            if (x > 0 && x < cols - 1 && y > 0 && y < rows - 1) {
-              const center = val * 5;
-              const neighbors =
-                raw[((y - 1) * cols + x) * 4 + c] +
-                raw[((y + 1) * cols + x) * 4 + c] +
-                raw[(y * cols + (x - 1)) * 4 + c] +
-                raw[(y * cols + (x + 1)) * 4 + c];
-              val = val + (center - neighbors) * 0.48;
-            }
-            // Rich contrast curve without whiteout
-            val = Math.max(0, Math.min(255, val));
-            val = Math.pow(val / 255, 1.24) * 238;
-            proc[i + c] = Math.min(248, Math.max(0, Math.round(val)));
-          }
-        }
-      }
-
-      const cx = w * 0.5;
-      const cy = h * 0.48;
+      const data = offCtx.getImageData(0, 0, cols, rows).data;
 
       for (let y = 0; y < rows; y++) {
         for (let x = 0; x < cols; x++) {
           const i = (y * cols + x) * 4;
-          const r = proc[i];
-          const g = proc[i + 1];
-          const b = proc[i + 2];
+          let r = data[i];
+          let g = data[i + 1];
+          let b = data[i + 2];
+
+          r = Math.pow(r / 255, 1.18) * 238;
+          g = Math.pow(g / 255, 1.22) * 232;
+          b = Math.pow(b / 255, 1.25) * 228;
 
           const brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-          const isBg = brightness < 0.085;
-          const isHair = !isBg && brightness < 0.24 && y < rows * 0.45;
+          const isBg = brightness < 0.08;
+          const isHair = !isBg && brightness < 0.22 && y < rows * 0.45;
           const charIdx = isBg
             ? 1
             : Math.min(CHARS.length - 1, Math.max(2, Math.floor(brightness * CHARS.length)));
@@ -263,30 +278,29 @@
           const targetX = x * cellSize + cellSize / 2;
           const targetY = y * cellSize + cellSize / 2;
 
-          // Swirl vortex coordinates matching 0:00 - 0:02 of video_2
-          const dx = targetX - cx;
-          const dy = targetY - cy;
-          const radiusFromCenter = Math.hypot(dx, dy);
-          const baseAngle = Math.atan2(dy, dx);
-          const swirlAngle = baseAngle + (Math.random() * 1.8 + 1.2);
-          const swirlDist = radiusFromCenter * (0.45 + Math.random() * 0.65);
+          // Center radial burst assembly
+          const angle = Math.random() * Math.PI * 2;
+          const dist = (Math.random() * 0.42 + 0.03) * Math.min(w, h);
 
-          const finalR = isBg ? 46 : r;
-          const finalG = isBg ? 50 : g;
-          const finalB = isBg ? 58 : b;
+          const finalR = isBg ? 44 : Math.round(r);
+          const finalG = isBg ? 48 : Math.round(g);
+          const finalB = isBg ? 56 : Math.round(b);
 
           particles.push({
             tx: targetX,
             ty: targetY,
-            sx: cx + Math.cos(swirlAngle) * swirlDist,
-            sy: cy + Math.sin(swirlAngle) * swirlDist,
+            sx: w / 2 + Math.cos(angle) * dist,
+            sy: h / 2 + Math.sin(angle) * dist,
             char: isBg ? ':' : CHARS[charIdx],
             baseIdx: charIdx,
             isBg,
             isHair,
+            r: finalR,
+            g: finalG,
+            b: finalB,
             colorStr: `rgb(${finalR},${finalG},${finalB})`,
-            delay: isBg ? 0 : Math.random() * 0.35,
-            strandPhase: x * 0.22 + Math.random() * 1.2
+            delay: isBg ? 0 : Math.random() * 0.32,
+            phase: x * 0.22 + y * 0.12
           });
         }
       }
@@ -301,48 +315,93 @@
       const w = canvas.width;
       const h = canvas.height;
 
+      // Smoothly interpolate lens position & fade out cleanly on release
       if (lens.active) {
         lens.x += (lens.targetX - lens.x) * 0.35;
         lens.y += (lens.targetY - lens.y) * 0.35;
-        lens.strength += (1 - lens.strength) * 0.25;
+        lens.strength += (1 - lens.strength) * 0.28;
       } else {
         lens.strength += (0 - lens.strength) * 0.22;
       }
 
-      // Brief motion trail during 0 - 1.5s vortex convergence, pure dark #08090c matrix afterwards
-      ctx.fillStyle = elapsed < 1.5 ? 'rgba(8, 9, 12, 0.42)' : '#08090c';
+      // Brief trail during 0 - 1.35s assembly, solid dark matrix afterwards (constant brightness)
+      ctx.fillStyle = elapsed < 1.35 ? 'rgba(6, 7, 10, 0.45)' : '#06070a';
       ctx.fillRect(0, 0, w, h);
 
-      ctx.font = `bold ${baseFontSize}px "Courier New", monospace`;
+      const settle = Math.max(0, Math.min(1, (elapsed - 1.15) / 0.55));
+      const breatheY = elapsed > 1.5 ? Math.sin(elapsed * 1.5) * 0.65 : 0;
+
+      // 1. Crisp HD photo underlay (100% face match)
+      if (settle > 0) {
+        ctx.globalAlpha = 0.42 * settle;
+        ctx.drawImage(basePhotoCanvas, 0, 0, w, h);
+        ctx.globalAlpha = 1.0;
+      }
+
+      // 2. Local magnifying lens zoom on photo layer (clears first -> zero whiteout blob)
+      const hasLens = settle > 0.5 && lens.strength > 0.02;
+      if (hasLens) {
+        const activeR = lens.radius * lens.strength;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(lens.x, lens.y, activeR, 0, Math.PI * 2);
+        ctx.clip();
+
+        ctx.fillStyle = '#06070a';
+        ctx.fillRect(lens.x - activeR, lens.y - activeR, activeR * 2, activeR * 2);
+
+        const localZoom = 1 + 0.30 * lens.strength;
+        ctx.translate(lens.x, lens.y);
+        ctx.scale(localZoom, localZoom);
+        ctx.translate(-lens.x, -lens.y);
+
+        ctx.globalAlpha = 0.42 * settle;
+        ctx.drawImage(basePhotoCanvas, 0, 0, w, h);
+        ctx.restore();
+      }
+
+      // Remove old water ripples (800ms lifespan -> returns cleanly to original state)
+      while (ripples.length > 0 && now - ripples[0].born > 800) {
+        ripples.shift();
+      }
+
+      const normalFont = `bold ${baseFontSize}px "Courier New", monospace`;
+      const zoomFont = `bold ${zoomFontSize}px "Courier New", monospace`;
+      ctx.font = normalFont;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
       const rSq = lens.radius * lens.radius;
-      const hasLens = lens.strength > 0.02;
 
+      // 3. Living ASCII characters with spherical zoom + water-ripple wave
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
-        const t = Math.max(0, Math.min(1, (elapsed - p.delay) / 1.45));
+        const t = Math.max(0, Math.min(1, (elapsed - p.delay) / 1.25));
         const ease = 1 - Math.pow(1 - t, 3);
 
         let x = p.sx + (p.tx - p.sx) * ease;
         let y = p.sy + (p.ty - p.sy) * ease;
         let ch = p.char;
-        let localScale = 1;
+        let magnified = false;
+        let waveLit = 0;
 
         if (t >= 1) {
-          // Gentle flowing wave in hair & living shimmer just like video_2 (0:03 - 0:10)
           if (!p.isBg) {
+            y += breatheY * (1 - p.ty / h);
+
             if (p.isHair) {
-              x += Math.sin(elapsed * 2.2 + p.ty * 0.03 + p.strandPhase) * 1.1;
+              x += Math.sin(elapsed * 2.2 + p.ty * 0.03 + p.phase) * 0.95;
             }
-            if (Math.sin(elapsed * 3.0 + p.ty * 0.04 + p.strandPhase) > 0.96) {
-              const alt = Math.min(CHARS.length - 1, Math.max(2, p.baseIdx + (Math.random() > 0.5 ? 1 : -1)));
+            // Autonomous living digital wave shimmer
+            const shimmer = Math.sin(elapsed * 2.8 - p.phase);
+            if (shimmer > 0.95) {
+              const alt = Math.min(CHARS.length - 1, Math.max(2, p.baseIdx + 1));
               ch = CHARS[alt];
+              waveLit = 0.25;
             }
           }
 
-          // Small, subtle local refraction lens matching video_2 (0:11 - 0:12) — keeps original colors, zero whiteout!
+          // Magnifying spherical lens bulge under active finger/cursor
           if (hasLens) {
             const dx = x - lens.x;
             const dy = y - lens.y;
@@ -351,24 +410,67 @@
             if (distSq < rSq && distSq > 0.01) {
               const dist = Math.sqrt(distSq);
               const norm = dist / lens.radius;
-              const bulge = Math.sin(norm * Math.PI) * 0.24 * lens.strength;
+              const bulge = Math.sin(norm * Math.PI) * 0.34 * lens.strength;
               x += dx * bulge;
               y += dy * bulge;
-              localScale = 1 + Math.cos(norm * Math.PI * 0.5) * 0.28 * lens.strength;
+
+              if (norm < 0.82 && lens.strength > 0.25) {
+                magnified = true;
+                waveLit = Math.max(waveLit, (1 - norm) * 0.65 * lens.strength);
+                if (!p.isBg) {
+                  ch = CHARS[Math.min(CHARS.length - 1, p.baseIdx + 1)];
+                }
+              }
+            }
+          }
+
+          // Trailing water-ripple wake as finger drags across screen
+          for (let k = 0; k < ripples.length; k++) {
+            const rp = ripples[k];
+            const age = (now - rp.born) / 800;
+            const waveRadius = 12 + age * 75;
+            const dx = x - rp.x;
+            const dy = y - rp.y;
+            const distSq = dx * dx + dy * dy;
+            const maxR = waveRadius + 18;
+
+            if (distSq < maxR * maxR && distSq > 0.1) {
+              const dist = Math.sqrt(distSq);
+              const band = dist - waveRadius;
+              if (Math.abs(band) < 16) {
+                const fade = (1 - age) * (1 - age);
+                const wave = Math.cos((band / 16) * (Math.PI * 0.5));
+                const push = wave * fade * 5.5;
+                x += (dx / dist) * push;
+                y += (dy / dist) * push;
+                waveLit = Math.max(waveLit, wave * fade * 0.7);
+              }
             }
           }
         }
 
-        ctx.fillStyle = p.colorStr;
-        if (localScale > 1.02) {
-          ctx.save();
-          ctx.translate(x, y);
-          ctx.scale(localScale, localScale);
-          ctx.fillText(ch, 0, 0);
-          ctx.restore();
+        if (magnified) ctx.font = zoomFont;
+        if (waveLit > 0.1) {
+          // Subtle cool cyan tint on active wave/lens (never whiteout)
+          const cr = Math.min(255, p.r + Math.round(waveLit * 25));
+          const cg = Math.min(255, p.g + Math.round(waveLit * 60));
+          const cb = Math.min(255, p.b + Math.round(waveLit * 85));
+          ctx.fillStyle = `rgb(${cr},${cg},${cb})`;
         } else {
-          ctx.fillText(ch, x, y);
+          ctx.fillStyle = p.colorStr;
         }
+        ctx.fillText(ch, x, y);
+        if (magnified) ctx.font = normalFont;
+      }
+
+      // Subtle glass rim around active touch lens
+      if (hasLens) {
+        const activeR = lens.radius * (0.7 + 0.3 * lens.strength);
+        ctx.beginPath();
+        ctx.arc(lens.x, lens.y, activeR, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(155, 231, 255, ${(0.24 * lens.strength).toFixed(2)})`;
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
       }
 
       animId = requestAnimationFrame(animate);
@@ -433,6 +535,7 @@
       mediaRecorder.start();
       isRecording = true;
       recSeconds = 0;
+      controlsBar.classList.add('rec-hide');
       recordBtn.classList.add('recording');
       recordBtn.textContent = '⏹ Stop (0s)';
 
@@ -447,6 +550,7 @@
       if (!isRecording) return;
       isRecording = false;
       clearInterval(recTimerId);
+      controlsBar.classList.remove('rec-hide');
       recordBtn.classList.remove('recording');
       recordBtn.textContent = '⏺ Record';
       if (mediaRecorder && mediaRecorder.state !== 'inactive') {
