@@ -102,7 +102,6 @@
     const recordBtn = document.getElementById('recordBtn');
     const toast = document.getElementById('toast');
 
-    // Clean ASCII ramp matching the reference video
     const CHARS = " .:-=+*#%@";
     let particles = [];
     let ripples = [];
@@ -122,13 +121,25 @@
     let recTimerId = null;
     let recSeconds = 0;
 
+    // Keep tablet/phone screen awake & bright
+    async function keepScreenAwake() {
+      try {
+        if ('wakeLock' in navigator) {
+          await navigator.wakeLock.request('screen');
+        }
+      } catch (e) {}
+    }
+    keepScreenAwake();
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') keepScreenAwake();
+    });
+
     function showToast(msg) {
       toast.textContent = msg;
       toast.classList.add('show');
       setTimeout(() => toast.classList.remove('show'), 3000);
     }
 
-    // Spawn water-like concentric ripple drops as finger/mouse moves
     function spawnRipple(x, y) {
       const now = performance.now();
       const dist = Math.hypot(x - lastDropX, y - lastDropY);
@@ -176,11 +187,10 @@
       particles = [];
       ripples = [];
 
-      // High-density crisp grid (~135 columns) so face is 100% recognizable from pure ASCII
       const cellSize = Math.max(3.4, Math.min(w, h) / 135);
       const cols = Math.floor(w / cellSize);
       const rows = Math.floor(h / cellSize);
-      baseFontSize = Math.max(5, Math.round(cellSize * 1.22));
+      baseFontSize = Math.max(5, Math.round(cellSize * 1.26));
 
       const imgRatio = img.naturalWidth / img.naturalHeight;
       const screenRatio = cols / rows;
@@ -208,7 +218,6 @@
       offCtx.drawImage(img, sx, sy, sw, sh, 0, 0, cols, rows);
       const data = offCtx.getImageData(0, 0, cols, rows).data;
 
-      // Subtle contrast sharpening so eyes, eyebrows, nose & smile pop clearly
       for (let y = 0; y < rows; y++) {
         for (let x = 0; x < cols; x++) {
           const i = (y * cols + x) * 4;
@@ -216,38 +225,36 @@
           let g = data[i + 1];
           let b = data[i + 2];
 
-          // Tone curve to tame flash highlights and keep natural skin/shirt contrast
-          r = Math.pow(r / 255, 1.22) * 240;
-          g = Math.pow(g / 255, 1.26) * 234;
-          b = Math.pow(b / 255, 1.28) * 230;
+          // Consistent bright & vibrant tone (never dims after settling)
+          r = Math.min(255, r * 1.12 + 10);
+          g = Math.min(255, g * 1.12 + 10);
+          b = Math.min(255, b * 1.12 + 10);
 
-          // Local edge contrast boost using left/top neighbor
           if (x > 0 && y > 0) {
             const li = (y * cols + (x - 1)) * 4;
             const ti = ((y - 1) * cols + x) * 4;
             const avgN = ((data[li] + data[ti]) * 0.5);
             const diff = data[i] - avgN;
-            r = Math.min(255, Math.max(0, r + diff * 0.45));
-            g = Math.min(255, Math.max(0, g + diff * 0.45));
-            b = Math.min(255, Math.max(0, b + diff * 0.45));
+            r = Math.min(255, Math.max(0, r + diff * 0.42));
+            g = Math.min(255, Math.max(0, g + diff * 0.42));
+            b = Math.min(255, Math.max(0, b + diff * 0.42));
           }
 
           const brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
           const isBg = brightness < 0.075;
           const charIdx = isBg
             ? 1
-            : Math.min(CHARS.length - 1, Math.max(2, Math.floor(brightness * CHARS.length)));
+            : Math.min(CHARS.length - 1, Math.max(3, Math.floor(brightness * CHARS.length)));
 
           const targetX = x * cellSize + cellSize / 2;
           const targetY = y * cellSize + cellSize / 2;
 
-          // Scatter from center just like 0:05 in the reference video
           const angle = Math.random() * Math.PI * 2;
           const dist = (Math.random() * 0.45 + 0.05) * Math.max(w, h);
 
-          const finalR = isBg ? 46 : Math.round(r);
-          const finalG = isBg ? 50 : Math.round(g);
-          const finalB = isBg ? 58 : Math.round(b);
+          const finalR = isBg ? 52 : Math.round(r);
+          const finalG = isBg ? 56 : Math.round(g);
+          const finalB = isBg ? 66 : Math.round(b);
 
           particles.push({
             tx: targetX,
@@ -277,11 +284,10 @@
       const w = canvas.width;
       const h = canvas.height;
 
-      // Crisp dark background (trail only during initial 1.6s assembly)
-      ctx.fillStyle = elapsed < 1.6 ? 'rgba(7, 8, 11, 0.42)' : '#07080b';
+      // Solid dark canvas from frame 1 so brightness stays 100% constant forever
+      ctx.fillStyle = '#07080b';
       ctx.fillRect(0, 0, w, h);
 
-      // Remove ripples older than 850ms so portrait returns cleanly to original state
       while (ripples.length > 0 && now - ripples[0].born > 850) {
         ripples.shift();
       }
@@ -301,20 +307,18 @@
         let lit = 0;
 
         if (t >= 1) {
-          // Very gentle living micro-shimmer on hair/edges (portrait stays still & sharp)
           if (!p.isBg) {
             const breeze = Math.sin(elapsed * 2.4 + p.ty * 0.04 + p.phase);
             if (breeze > 0.965) {
-              const alt = Math.min(CHARS.length - 1, Math.max(2, p.baseIdx + (Math.random() > 0.5 ? 1 : -1)));
+              const alt = Math.min(CHARS.length - 1, Math.max(3, p.baseIdx + (Math.random() > 0.5 ? 1 : -1)));
               ch = CHARS[alt];
             }
           }
 
-          // Water-ripple wake distortion from finger/mouse movement
           for (let k = 0; k < ripples.length; k++) {
             const rp = ripples[k];
-            const age = (now - rp.born) / 850; // 0 to 1
-            const waveRadius = 14 + age * 85;    // Expanding ring radius
+            const age = (now - rp.born) / 850;
+            const waveRadius = 14 + age * 85;
             const dx = x - rp.x;
             const dy = y - rp.y;
             const distSq = dx * dx + dy * dy;
