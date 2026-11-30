@@ -284,7 +284,6 @@
 
           const brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
           const isBg = brightness < 0.085;
-          const isHair = !isBg && brightness < 0.24 && y < rows * 0.45;
 
           const charIdx = isBg
             ? 0
@@ -310,13 +309,11 @@
             char: isBg ? ':' : SUBJECT_CHARS[charIdx],
             baseIdx: charIdx,
             isBg,
-            isHair,
             r: finalR,
             g: finalG,
             b: finalB,
             colorStr: `rgb(${finalR},${finalG},${finalB})`,
-            delay: isBg ? 0 : Math.random() * 0.32,
-            phase: x * 0.22 + y * 0.12
+            delay: isBg ? 0 : Math.random() * 0.32
           });
         }
       }
@@ -346,8 +343,6 @@
         ripples.shift();
       }
 
-      const breatheY = elapsed > 1.5 ? Math.sin(elapsed * 1.5) * 0.65 : 0;
-
       const normalFont = `bold ${baseFontSize}px "Courier New", monospace`;
       const midFont = `bold ${midFontSize}px "Courier New", monospace`;
       const maxFont = `bold ${maxFontSize}px "Courier New", monospace`;
@@ -373,14 +368,6 @@
         let boost = 0;
 
         if (t >= 1) {
-          if (!p.isBg) {
-            y += breatheY * (1 - p.ty / h);
-
-            if (p.isHair) {
-              x += Math.sin(elapsed * 2.2 + p.ty * 0.03 + p.phase) * 0.95;
-            }
-          }
-
           // Borderless Gaussian liquid zoom bulge under finger/cursor
           if (hasLens) {
             const dx = x - lens.x;
