@@ -7,7 +7,7 @@
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      background: #050608;
+      background: #06070a;
       overflow: hidden;
       display: flex;
       justify-content: center;
@@ -33,6 +33,11 @@
       gap: 6px;
       width: 94vw;
       z-index: 10;
+      transition: opacity 0.25s;
+    }
+    .controls.hidden {
+      opacity: 0;
+      pointer-events: none;
     }
     button, label {
       background: rgba(15, 18, 24, 0.85);
@@ -83,7 +88,7 @@
   <canvas id="canvas"></canvas>
   <div id="toast">Video saved to Downloads!</div>
 
-  <div class="controls">
+  <div class="controls" id="controlsBar">
     <button id="zoomOutBtn">−</button>
     <button id="zoomInBtn">+</button>
     <button id="replayBtn">↻ Replay</button>
@@ -95,6 +100,7 @@
   <script>
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d', { alpha: false });
+    const controlsBar = document.getElementById('controlsBar');
     const replayBtn = document.getElementById('replayBtn');
     const uploadInput = document.getElementById('uploadInput');
     const zoomInBtn = document.getElementById('zoomInBtn');
@@ -102,25 +108,25 @@
     const recordBtn = document.getElementById('recordBtn');
     const toast = document.getElementById('toast');
 
-    const CHARS = " .:-=+*#%@01";
+    // Clean ASCII density ramp matching the reference video
+    const CHARS = " .:-=+*#%@";
     let particles = [];
     let animId = null;
     let startTime = 0;
     let currentImg = new Image();
-    let zoomLevel = 1.38;
+    let zoomLevel = 1.48;
     let baseFontSize = 6;
+    let zoomFontSize = 8;
 
-    // Crisp HD photo underlay for clear facial features
-    const basePhotoCanvas = document.createElement('canvas');
-    const basePhotoCtx = basePhotoCanvas.getContext('2d');
-
-    // Interactive touch/mouse state
-    const pointer = {
+    // Glass-droplet magnifier state (matches 0:17 - 0:19 in reference video)
+    const lens = {
       x: -9999,
       y: -9999,
+      targetX: -9999,
+      targetY: -9999,
       active: false,
       strength: 0,
-      radius: 85
+      radius: 68
     };
 
     // Video recording state
@@ -148,38 +154,36 @@
       setTimeout(() => toast.classList.remove('show'), 3000);
     }
 
-    function updatePointer(x, y) {
-      pointer.x = x;
-      pointer.y = y;
-      pointer.active = true;
+    function setPointer(x, y) {
+      if (!lens.active) {
+        lens.x = x;
+        lens.y = y;
+      }
+      lens.targetX = x;
+      lens.targetY = y;
+      lens.active = true;
     }
 
-    window.addEventListener('mousemove', (e) => {
-      if (e.buttons > 0) updatePointer(e.clientX, e.clientY);
-    });
-    window.addEventListener('mousedown', (e) => updatePointer(e.clientX, e.clientY));
-    window.addEventListener('mouseup', () => { pointer.active = false; });
-    window.addEventListener('mouseleave', () => { pointer.active = false; });
+    window.addEventListener('mousemove', (e) => setPointer(e.clientX, e.clientY));
+    window.addEventListener('mousedown', (e) => setPointer(e.clientX, e.clientY));
+    window.addEventListener('mouseleave', () => { lens.active = false; });
 
     window.addEventListener('touchstart', (e) => {
-      if (e.touches.length > 0) updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+      if (e.touches.length > 0) setPointer(e.touches[0].clientX, e.touches[0].clientY);
     }, { passive: true });
 
     window.addEventListener('touchmove', (e) => {
-      if (e.touches.length > 0) updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+      if (e.touches.length > 0) setPointer(e.touches[0].clientX, e.touches[0].clientY);
     }, { passive: true });
 
-    window.addEventListener('touchend', () => { pointer.active = false; });
-    window.addEventListener('touchcancel', () => { pointer.active = false; });
+    window.addEventListener('touchend', () => { lens.active = false; });
+    window.addEventListener('touchcancel', () => { lens.active = false; });
 
     function resize() {
       const w = window.innerWidth;
       const h = window.innerHeight;
       canvas.width = w;
       canvas.height = h;
-
-      basePhotoCanvas.width = w;
-      basePhotoCanvas.height = h;
 
       if (currentImg.complete && currentImg.naturalWidth > 0) {
         buildParticles(currentImg, w, h);
@@ -190,11 +194,12 @@
     function buildParticles(img, w, h) {
       particles = [];
 
-      // Balanced ~118-column grid: crisp ASCII + smooth 60fps on tablet/phone
-      const cellSize = Math.max(3.8, Math.min(w, h) / 118);
+      // Crisp ~142-column pure ASCII matrix (sharp facial details + 60fps smooth on tablet/phone)
+      const cellSize = Math.max(3.3, Math.min(w, h) / 142);
       const cols = Math.floor(w / cellSize);
       const rows = Math.floor(h / cellSize);
-      baseFontSize = Math.max(5, Math.round(cellSize * 1.25));
+      baseFontSize = Math.max(5, Math.round(cellSize * 1.24));
+      zoomFontSize = Math.round(baseFontSize * 1.38);
 
       const imgRatio = img.naturalWidth / img.naturalHeight;
       const screenRatio = cols / rows;
@@ -215,31 +220,62 @@
       const sx = Math.max(0, Math.min(img.naturalWidth - sw, centerX - sw / 2));
       const sy = Math.max(0, Math.min(img.naturalHeight - sh, centerY - sh / 2));
 
-      basePhotoCtx.clearRect(0, 0, w, h);
-      basePhotoCtx.filter = 'contrast(1.12) brightness(1.04) saturate(1.12)';
-      basePhotoCtx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
-      basePhotoCtx.filter = 'none';
-
       const off = document.createElement('canvas');
       off.width = cols;
       off.height = rows;
       const offCtx = off.getContext('2d');
       offCtx.drawImage(img, sx, sy, sw, sh, 0, 0, cols, rows);
-      const data = offCtx.getImageData(0, 0, cols, rows).data;
+      const raw = offCtx.getImageData(0, 0, cols, rows).data;
+
+      // Pre-process pixels: tame flash glare + sharpen eyes, eyebrows, nose & smile
+      const proc = new Uint8ClampedArray(raw.length);
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i = (y * cols + x) * 4;
+          for (let c = 0; c < 3; c++) {
+            let val = raw[i + c];
+            // Unsharp mask for crisp facial lines
+            if (x > 0 && x < cols - 1 && y > 0 && y < rows - 1) {
+              const center = val * 5;
+              const neighbors =
+                raw[((y - 1) * cols + x) * 4 + c] +
+                raw[((y + 1) * cols + x) * 4 + c] +
+                raw[(y * cols + (x - 1)) * 4 + c] +
+                raw[(y * cols + (x + 1)) * 4 + c];
+              val = val + (center - neighbors) * 0.35;
+            }
+            // Tone curve to compress flash highlights & keep natural skin richness
+            val = Math.max(0, Math.min(255, val));
+            val = Math.pow(val / 255, 1.18) * 242;
+            proc[i + c] = Math.min(255, Math.max(0, Math.round(val)));
+          }
+        }
+      }
+
+      // Eye regions for natural blink animation (like 0:09 & 0:15 in reference video)
+      const leftEyeX = w * 0.415;
+      const rightEyeX = w * 0.585;
+      const eyeY = h * 0.405;
+      const eyeRx = w * 0.055;
+      const eyeRy = h * 0.018;
+
+      const lidCol = Math.min(cols - 1, Math.max(0, Math.floor(leftEyeX / cellSize)));
+      const lidRow = Math.min(rows - 1, Math.max(0, Math.floor((eyeY - eyeRy * 1.7) / cellSize)));
+      const lidIdx = (lidRow * cols + lidCol) * 4;
+      const lidR = proc[lidIdx] || 185;
+      const lidG = proc[lidIdx + 1] || 145;
+      const lidB = proc[lidIdx + 2] || 120;
+      const lidColorStr = `rgb(${lidR},${lidG},${lidB})`;
 
       for (let y = 0; y < rows; y++) {
         for (let x = 0; x < cols; x++) {
           const i = (y * cols + x) * 4;
-          let r = data[i];
-          let g = data[i + 1];
-          let b = data[i + 2];
-
-          r = Math.pow(r / 255, 1.15) * 242;
-          g = Math.pow(g / 255, 1.18) * 236;
-          b = Math.pow(b / 255, 1.20) * 232;
+          const r = proc[i];
+          const g = proc[i + 1];
+          const b = proc[i + 2];
 
           const brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-          const isBg = brightness < 0.08;
+          const isBg = brightness < 0.075;
           const charIdx = isBg
             ? 1
             : Math.min(CHARS.length - 1, Math.max(2, Math.floor(brightness * CHARS.length)));
@@ -247,26 +283,32 @@
           const targetX = x * cellSize + cellSize / 2;
           const targetY = y * cellSize + cellSize / 2;
 
-          const angle = Math.random() * Math.PI * 2;
-          const dist = (Math.random() * 0.45 + 0.08) * Math.max(w, h);
+          // Check if cell is inside left or right eye
+          const dLeft = Math.pow((targetX - leftEyeX) / eyeRx, 2) + Math.pow((targetY - eyeY) / eyeRy, 2);
+          const dRight = Math.pow((targetX - rightEyeX) / eyeRx, 2) + Math.pow((targetY - eyeY) / eyeRy, 2);
+          const isEye = (dLeft <= 1.0 || dRight <= 1.0);
+          const isLash = isEye && Math.abs(targetY - eyeY) < cellSize * 0.65;
 
-          const finalR = isBg ? 46 : Math.round(r);
-          const finalG = isBg ? 52 : Math.round(g);
-          const finalB = isBg ? 60 : Math.round(b);
+          // Scatter from center (matches 0:04 - 0:06 in reference video)
+          const angle = Math.random() * Math.PI * 2;
+          const dist = (Math.random() * 0.45 + 0.04) * Math.max(w, h);
+
+          const finalR = isBg ? 44 : r;
+          const finalG = isBg ? 48 : g;
+          const finalB = isBg ? 56 : b;
 
           particles.push({
             tx: targetX,
             ty: targetY,
             sx: w / 2 + Math.cos(angle) * dist,
             sy: h / 2 + Math.sin(angle) * dist,
-            ox: 0,
-            oy: 0,
-            vx: 0,
-            vy: 0,
-            char: isBg ? '.' : CHARS[charIdx],
+            char: isBg ? ':' : CHARS[charIdx],
             baseIdx: charIdx,
             isBg,
+            isEye,
+            isLash,
             colorStr: `rgb(${finalR},${finalG},${finalB})`,
+            lidColorStr,
             delay: isBg ? 0 : Math.random() * 0.35,
             phase: Math.random() * Math.PI * 2
           });
@@ -278,150 +320,123 @@
       animate(startTime);
     }
 
+    // Natural eye blink every 3.8 seconds
+    function getBlink(elapsed) {
+      if (elapsed < 2.2) return 0;
+      const cycle = (elapsed - 2.2) % 3.8;
+      if (cycle < 0.10) return cycle / 0.10;
+      if (cycle < 0.15) return 1.0;
+      if (cycle < 0.26) return 1 - (cycle - 0.15) / 0.11;
+      return 0;
+    }
+
     function animate(now) {
       const elapsed = (now - startTime) / 1000;
       const w = canvas.width;
       const h = canvas.height;
 
-      if (pointer.active) {
-        pointer.strength += (1 - pointer.strength) * 0.25;
+      // Smoothly follow pointer/finger and fade out lens on release
+      if (lens.active) {
+        lens.x += (lens.targetX - lens.x) * 0.32;
+        lens.y += (lens.targetY - lens.y) * 0.32;
+        lens.strength += (1 - lens.strength) * 0.25;
       } else {
-        pointer.strength += (0 - pointer.strength) * 0.18;
+        lens.strength += (0 - lens.strength) * 0.20;
       }
 
-      ctx.fillStyle = '#050608';
+      // Brief motion trail only during 0 - 1.5s assembly, solid dark matrix afterwards
+      ctx.fillStyle = elapsed < 1.5 ? 'rgba(6, 7, 10, 0.45)' : '#06070a';
       ctx.fillRect(0, 0, w, h);
 
-      const settle = Math.max(0, Math.min(1, (elapsed - 1.2) / 0.6));
-      const autoScale = 1 + settle * (0.012 * Math.sin(elapsed * 1.4));
-      const autoPanX = settle * (2.5 * Math.sin(elapsed * 0.95));
-      const autoPanY = settle * (1.8 * Math.cos(elapsed * 1.25));
-
-      ctx.save();
-      ctx.translate(w / 2 + autoPanX, h / 2 + autoPanY);
-      ctx.scale(autoScale, autoScale);
-      ctx.translate(-w / 2, -h / 2);
-
-      // 1. Crisp HD photo underlay (constant brightness, 100% clear face)
-      if (settle > 0) {
-        ctx.globalAlpha = 0.36 * settle;
-        ctx.drawImage(basePhotoCanvas, 0, 0, w, h);
-        ctx.globalAlpha = 1.0;
-      }
-
-      const px = pointer.x - autoPanX;
-      const py = pointer.y - autoPanY;
-
-      // 2. Clean local zoom inside touch area (clears first so brightness NEVER doubles into a white blob)
-      if (settle > 0.5 && pointer.strength > 0.02) {
-        const lensR = pointer.radius * pointer.strength;
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(px, py, lensR, 0, Math.PI * 2);
-        ctx.clip();
-
-        ctx.fillStyle = '#050608';
-        ctx.fillRect(px - lensR, py - lensR, lensR * 2, lensR * 2);
-
-        const localZoom = 1 + 0.32 * pointer.strength;
-        ctx.translate(px, py);
-        ctx.scale(localZoom, localZoom);
-        ctx.translate(-px, -py);
-
-        ctx.globalAlpha = 0.36 * settle;
-        ctx.drawImage(basePhotoCanvas, 0, 0, w, h);
-        ctx.restore();
-      }
-
-      // Autonomous scanner wave & periodic pulse
-      const scanY = ((elapsed * 165) % (h + 180)) - 90;
-      const autoCycle = elapsed % 4.2;
-      const autoPulseActive = elapsed > 2.2 && autoCycle < 1.1;
-      const autoPulseRadius = (autoCycle / 1.1) * Math.min(w, h) * 0.55;
-      const autoPulseX = w * 0.5;
-      const autoPulseY = h * 0.44;
-
+      const blink = getBlink(elapsed);
       const normalFont = `bold ${baseFontSize}px "Courier New", monospace`;
-      const zoomFont = `bold ${Math.round(baseFontSize * 1.32)}px "Courier New", monospace`;
+      const zoomFont = `bold ${zoomFontSize}px "Courier New", monospace`;
+
       ctx.font = normalFont;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      const rSq = pointer.radius * pointer.radius;
+      const rSq = lens.radius * lens.radius;
+      const hasLens = lens.strength > 0.02;
 
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
-        const t = Math.max(0, Math.min(1, (elapsed - p.delay) / 1.3));
+        const t = Math.max(0, Math.min(1, (elapsed - p.delay) / 1.35));
         const ease = 1 - Math.pow(1 - t, 3);
 
-        let baseX = p.sx + (p.tx - p.sx) * ease;
-        let baseY = p.sy + (p.ty - p.sy) * ease;
+        let x = p.sx + (p.tx - p.sx) * ease;
+        let y = p.sy + (p.ty - p.sy) * ease;
         let ch = p.char;
-        let highlight = false;
-        let zoomedChar = false;
+        let color = p.colorStr;
+        let magnified = false;
 
         if (t >= 1) {
-          // Scanner wave
-          if (Math.abs(baseY - scanY) < 26) {
-            highlight = true;
-            if (!p.isBg) {
-              ch = CHARS[(p.baseIdx + Math.floor(elapsed * 14)) % CHARS.length];
+          // Subtle living wave on hair/outer edges (face stays sharp & steady)
+          if (!p.isBg) {
+            const wave = Math.sin(elapsed * 2.5 + p.ty * 0.04 + p.phase);
+            if (wave > 0.965) {
+              const alt = Math.min(CHARS.length - 1, Math.max(2, p.baseIdx + (Math.random() > 0.5 ? 1 : -1)));
+              ch = CHARS[alt];
             }
           }
 
-          // Living micro-shimmer
-          if (!p.isBg && Math.sin(elapsed * 4.2 + p.ty * 0.05 + p.phase) > 0.94) {
-            ch = CHARS[Math.min(CHARS.length - 1, Math.max(2, p.baseIdx + (Math.random() > 0.5 ? 2 : -2)))];
+          // Natural eye blink
+          if (p.isEye && blink > 0.45) {
+            ch = p.isLash ? '-' : '=';
+            color = p.isLash ? '#2a1e1a' : p.lidColorStr;
           }
 
-          // Autonomous pulse
-          if (autoPulseActive && !p.isBg) {
-            const adx = baseX - autoPulseX;
-            const ady = baseY - autoPulseY;
-            const adist = Math.hypot(adx, ady);
-            const ringDiff = Math.abs(adist - autoPulseRadius);
-            if (ringDiff < 20 && adist > 1) {
-              const rf = 1 - ringDiff / 20;
-              p.vx += (adx / adist) * rf * 0.7;
-              p.vy += (ady / adist) * rf * 0.7;
-              highlight = true;
-            }
-          }
-
-          // Interactive glowing cyan ASCII dispersion + zoom ripple on touch/drag
-          if (pointer.active) {
-            const dx = (baseX + p.ox) - px;
-            const dy = (baseY + p.oy) - py;
+          // Spherical water-droplet magnifier refraction under cursor/finger (matches 0:17 - 0:18)
+          if (hasLens) {
+            const dx = x - lens.x;
+            const dy = y - lens.y;
             const distSq = dx * dx + dy * dy;
 
-            if (distSq < rSq && distSq > 1) {
+            if (distSq < rSq && distSq > 0.01) {
               const dist = Math.sqrt(distSq);
-              const force = 1 - dist / pointer.radius;
-              const ripple = Math.sin(force * Math.PI);
-              p.vx += (dx / dist) * ripple * 2.4;
-              p.vy += (dy / dist) * ripple * 2.4;
-              highlight = true;
-              zoomedChar = true;
-              if (!p.isBg) {
-                ch = CHARS[Math.min(CHARS.length - 1, p.baseIdx + 2)];
+              const norm = dist / lens.radius; // 0 at center, 1 at edge
+              // Smooth glass-lens bulge: magnifies characters inside, tapers smoothly to 0 at edge
+              const bulge = Math.sin(norm * Math.PI) * 0.36 * lens.strength;
+              x += dx * bulge;
+              y += dy * bulge;
+
+              if (norm < 0.78 && lens.strength > 0.3) {
+                magnified = true;
               }
             }
           }
         }
 
-        // Smooth spring return to exact original position when finger moves or lifts
-        p.vx = Math.max(-12, Math.min(12, (p.vx - p.ox * 0.18) * 0.76));
-        p.vy = Math.max(-12, Math.min(12, (p.vy - p.oy * 0.18) * 0.76));
-        p.ox += p.vx;
-        p.oy += p.vy;
-
-        if (zoomedChar) ctx.font = zoomFont;
-        ctx.fillStyle = highlight ? '#9be7ff' : p.colorStr;
-        ctx.fillText(ch, baseX + p.ox, baseY + p.oy);
-        if (zoomedChar) ctx.font = normalFont;
+        if (magnified) ctx.font = zoomFont;
+        ctx.fillStyle = color;
+        ctx.fillText(ch, x, y);
+        if (magnified) ctx.font = normalFont;
       }
 
-      ctx.restore();
+      // Subtle glass-droplet edge ring (matches 0:17 - 0:18 without any whiteout blob)
+      if (hasLens) {
+        const activeR = lens.radius * (0.65 + 0.35 * lens.strength);
+        const grad = ctx.createRadialGradient(
+          lens.x - activeR * 0.25,
+          lens.y - activeR * 0.25,
+          activeR * 0.1,
+          lens.x,
+          lens.y,
+          activeR
+        );
+        grad.addColorStop(0, `rgba(255, 255, 255, ${(0.07 * lens.strength).toFixed(3)})`);
+        grad.addColorStop(0.78, 'rgba(255, 255, 255, 0)');
+        grad.addColorStop(1, `rgba(210, 235, 255, ${(0.22 * lens.strength).toFixed(3)})`);
+
+        ctx.beginPath();
+        ctx.arc(lens.x, lens.y, activeR, 0, Math.PI * 2);
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.strokeStyle = `rgba(220, 240, 255, ${(0.25 * lens.strength).toFixed(3)})`;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+
       animId = requestAnimationFrame(animate);
     }
 
