@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Living ASCII Portrait - Smooth</title>
+  <title>Ultra-Clear Living ASCII Portrait</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -64,6 +64,7 @@
     const zoomInBtn = document.getElementById('zoomInBtn');
     const zoomOutBtn = document.getElementById('zoomOutBtn');
 
+    // Dense custom character scale for high-fidelity face mapping
     const CHARS = " .:-=+*#%@01";
     let particles = [];
     let animId = null;
@@ -75,7 +76,7 @@
     const basePhotoCanvas = document.createElement('canvas');
     const basePhotoCtx = basePhotoCanvas.getContext('2d');
 
-    const pointer = { x: -9999, y: -9999, active: false, radius: 75 };
+    const pointer = { x: -9999, y: -9999, active: false, radius: 85 };
 
     function updatePointer(clientX, clientY) {
       pointer.x = clientX;
@@ -99,7 +100,6 @@
     window.addEventListener('touchcancel', () => { pointer.active = false; });
 
     function resize() {
-      // DPR 1 keeps 60fps smooth performance on tablet & mobile GPUs
       const w = window.innerWidth;
       const h = window.innerHeight;
       canvas.width = w;
@@ -117,11 +117,11 @@
     function buildParticles(img, w, h) {
       particles = [];
 
-      // Optimized grid (~105 columns) = ~18,000 particles -> zero lag on touch drag
-      const cellSize = Math.max(4.8, Math.min(w, h) / 105);
+      // Balanced cell size for high-density sharp output (approx 125 columns)
+      const cellSize = Math.max(3.6, Math.min(w, h) / 125);
       const cols = Math.floor(w / cellSize);
       const rows = Math.floor(h / cellSize);
-      baseFontSize = Math.round(cellSize * 1.25);
+      baseFontSize = Math.round(cellSize * 1.35);
 
       const imgRatio = img.naturalWidth / img.naturalHeight;
       const screenRatio = cols / rows;
@@ -142,7 +142,7 @@
       const sx = Math.max(0, Math.min(img.naturalWidth - sw, centerX - sw / 2));
       const sy = Math.max(0, Math.min(img.naturalHeight - sh, centerY - sh / 2));
 
-      // Crisp HD face underlay
+      // Enhanced crisp HD face underlay for maximum visual clarity
       basePhotoCtx.clearRect(0, 0, w, h);
       basePhotoCtx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
 
@@ -160,9 +160,10 @@
           let g = data[i + 1];
           let b = data[i + 2];
 
-          r = Math.round(Math.pow(r / 255, 1.32) * 230);
-          g = Math.round(Math.pow(g / 255, 1.36) * 224);
-          b = Math.round(Math.pow(b / 255, 1.38) * 220);
+          // High-contrast photo restoration (prevents washing out under flash glare)
+          r = Math.round(Math.pow(r / 255, 1.25) * 235);
+          g = Math.round(Math.pow(g / 255, 1.30) * 228);
+          b = Math.round(Math.pow(b / 255, 1.32) * 224);
 
           const brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
           const isBg = brightness < 0.08;
@@ -213,18 +214,18 @@
       ctx.fillRect(0, 0, w, h);
 
       const settle = Math.max(0, Math.min(1, (elapsed - 1.4) / 0.7));
-      const autoScale = 1 + settle * (0.015 * Math.sin(elapsed * 1.4));
-      const autoPanX = settle * (3.5 * Math.sin(elapsed * 0.95));
-      const autoPanY = settle * (2.5 * Math.cos(elapsed * 1.25));
+      const autoScale = 1 + settle * (0.012 * Math.sin(elapsed * 1.4));
+      const autoPanX = settle * (2.8 * Math.sin(elapsed * 0.95));
+      const autoPanY = settle * (2.0 * Math.cos(elapsed * 1.25));
 
       ctx.save();
       ctx.translate(w / 2 + autoPanX, h / 2 + autoPanY);
       ctx.scale(autoScale, autoScale);
       ctx.translate(-w / 2, -h / 2);
 
-      // Sharp face underlay
+      // Superimposed sharp photo overlay for uncompromised portrait identification
       if (settle > 0) {
-        ctx.globalAlpha = 0.36 * settle;
+        ctx.globalAlpha = 0.32 * settle;
         ctx.drawImage(basePhotoCanvas, 0, 0, w, h);
         ctx.globalAlpha = 1.0;
       }
@@ -236,7 +237,6 @@
       const autoPulseX = w * 0.5;
       const autoPulseY = h * 0.44;
 
-      // Set font ONCE per frame instead of 20,000 times -> huge speed boost
       ctx.font = `bold ${baseFontSize}px "Courier New", monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -256,34 +256,34 @@
         let highlight = false;
 
         if (t >= 1) {
-          // Scanner wave
-          if (Math.abs(baseY - scanY) < 32) {
+          // Autonomous Scan Lines
+          if (Math.abs(baseY - scanY) < 28) {
             highlight = true;
             if (!p.isBg) {
               ch = CHARS[(p.baseIdx + Math.floor(elapsed * 14)) % CHARS.length];
             }
           }
 
-          // Subtle living shimmer
-          if (!p.isBg && Math.sin(elapsed * 4.5 + p.ty * 0.05 + p.phase) > 0.93) {
+          // Random Micro-Shimmer
+          if (!p.isBg && Math.sin(elapsed * 4.5 + p.ty * 0.05 + p.phase) > 0.94) {
             ch = CHARS[Math.min(CHARS.length - 1, Math.max(2, p.baseIdx + (Math.random() > 0.5 ? 2 : -2)))];
           }
 
-          // Autonomous pulse
+          // Random Wave Impulse
           if (autoPulseActive && !p.isBg) {
             const adx = baseX - autoPulseX;
             const ady = baseY - autoPulseY;
             const adist = Math.hypot(adx, ady);
             const ringDiff = Math.abs(adist - autoPulseRadius);
-            if (ringDiff < 24 && adist > 1) {
-              const rf = 1 - ringDiff / 24;
-              p.vx += (adx / adist) * rf * 0.75;
-              p.vy += (ady / adist) * rf * 0.75;
+            if (ringDiff < 20 && adist > 1) {
+              const rf = 1 - ringDiff / 20;
+              p.vx += (adx / adist) * rf * 0.70;
+              p.vy += (ady / adist) * rf * 0.70;
               highlight = true;
             }
           }
 
-          // Smooth, lag-free finger/mouse drag ripple (no whiteout blob)
+          // Interactive Circular Rippling (no frame lag or stacking)
           if (pointer.active) {
             const dx = (baseX + p.ox) - px;
             const dy = (baseY + p.oy) - py;
@@ -303,13 +303,12 @@
           }
         }
 
-        // Clamp velocity so characters never pile up or freeze
         p.vx = Math.max(-12, Math.min(12, (p.vx - p.ox * 0.18) * 0.76));
         p.vy = Math.max(-12, Math.min(12, (p.vy - p.oy * 0.18) * 0.76));
         p.ox += p.vx;
         p.oy += p.vy;
 
-        ctx.fillStyle = highlight ? '#9be7ff' : p.colorStr;
+        ctx.fillStyle = highlight ? '#b3efff' : p.colorStr;
         ctx.fillText(ch, baseX + p.ox, baseY + p.oy);
       }
 
